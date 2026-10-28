@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qacr"
+version = "0.1.0"
+description = "Query-Aware Efficient Chart Retrieval (CSE 576, ASU)"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=2.0",
+    "pandas",
+    "pyyaml",
+    "tqdm",
+    "pillow",
+    "imagehash",
+    "rank-bm25",
+    "faiss-cpu",
+    "torch",
+]
+
+[project.optional-dependencies]
+models = ["transformers>=4.49", "accelerate", "huggingface_hub", "sentencepiece"]
+vllm = ["vllm"]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
