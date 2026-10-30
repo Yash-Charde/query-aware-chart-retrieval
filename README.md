@@ -34,7 +34,7 @@ flowchart LR
 
 ```
 configs/default.yaml       every setting; override with --set key=value
-scripts/                   dataset download, Sol (SLURM) GPU job
+scripts/                   dataset download, ASU Sol setup and SLURM jobs (see docs/SOL.md)
 src/qacr/
   data/                    loaders → data/processed/<source>/{charts,queries}.jsonl, CRBench-overlap check
   preprocess/              DePlot and Qwen passes (resumable, shardable), table parsing, reliability features
@@ -45,6 +45,7 @@ src/qacr/
   evaluate/                metrics, baselines, significance test, DePlot error rate, annotator agreement
 tests/                     unit tests + a synthetic end-to-end run (CPU, ~15 s)
 docs/TASKS.md              task board by proposal phase
+docs/SOL.md                step-by-step guide for ASU's Sol cluster
 ```
 
 `data/raw`, `data/processed`, `cache`, `runs` and `results` are git-ignored. Share large caches through a shared Sol folder or Google Drive, not git.
@@ -98,7 +99,7 @@ python -m qacr.preprocess.qwen_describe --source chartqa --limit 50
 python -m qacr.preprocess.qwen_describe --source crbench --prompt metadata   # text for the metadata baseline
 ```
 
-Run every source: `chartqa`, `c2t_statista`, `c2t_pew` and `crbench`. Add `--skip-excluded` to skip charts removed in step 2. Jobs resume where they stopped. To split one source over several GPUs (or teammates), use `--shard i --num-shards n`. On Sol: `sbatch --export=STEP=qwen,SOURCE=crbench scripts/sol_gpu_job.sbatch`, after checking the partition and module lines in that script.
+Run every source: `chartqa`, `c2t_statista`, `c2t_pew` and `crbench`. Add `--skip-excluded` to skip charts removed in step 2. Jobs resume where they stopped. To split one source over several GPUs (or teammates), use `--shard i --num-shards n`. On ASU Sol, follow **[docs/SOL.md](docs/SOL.md)**, e.g. `sbatch --export=ALL,STEP=qwen,SOURCE=crbench scripts/sol_gpu_job.sbatch`.
 
 **Compute.** That's about 83k charts. Qwen-7B is the expensive part: at roughly 1–2 s per chart on one A100 with plain transformers, it comes to tens of GPU-hours. Use `--set qwen.backend=vllm` for the full run, and `qwen.model=Qwen/Qwen2.5-VL-3B-Instruct` while developing. DePlot is much cheaper.
 
