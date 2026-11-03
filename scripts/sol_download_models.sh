@@ -1,6 +1,7 @@
 #!/bin/bash
 # Pre-download the three models into /scratch so GPU jobs never wait on downloads.
-# Run inside a lightwork session:  bash scripts/sol_download_models.sh
+# Run inside an interactive CPU session (salloc -p public -q class -t 0-3 -c 4):
+#   bash scripts/sol_download_models.sh
 set -euo pipefail
 source scripts/sol_env.sh
 QWEN="${QWEN:-Qwen/Qwen2.5-VL-7B-Instruct}"

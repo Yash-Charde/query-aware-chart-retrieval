@@ -1,6 +1,6 @@
 #!/bin/bash
-# One-time setup on Sol. Run inside a lightwork session (not on the login node):
-#   salloc -p lightwork -q public -t 0-4 -c 4
+# One-time setup on Sol. Run inside an interactive CPU session (not on the login node):
+#   salloc -p public -q class -t 0-3 -c 4        # research accounts: -p lightwork -q public
 #   bash scripts/sol_setup.sh            # if CUDA does not work later: TORCH_CUDA=cu124 bash scripts/sol_setup.sh
 set -euo pipefail
 module load mamba/latest
@@ -16,14 +16,8 @@ pip install --upgrade pip
 pip install torch --index-url "https://download.pytorch.org/whl/${TORCH_CUDA}"
 pip install -e ".[models,dev]"
 
-# Optional fast Qwen backend in its own env (vLLM pins its own torch version):
-#   VLLM=1 bash scripts/sol_setup.sh   then submit jobs with --export=ALL,QACR_ENV=qacr-vllm
-if [ "${VLLM:-0}" = "1" ]; then
-  mamba env list | grep -qE "^qacr-vllm\s" || mamba create -y -n qacr-vllm -c conda-forge python=3.11
-  source activate qacr-vllm
-  pip install vllm
-  pip install -e ".[models,dev]"
-fi
+# The fast Qwen path uses Sol's shared vLLM container (scripts/sol_qwen_server.sbatch),
+# so vLLM is never pip-installed here, as docs.rc.asu.edu/vllm requires.
 
 mkdir -p "/scratch/$USER/hf_cache" logs
 echo

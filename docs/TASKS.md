@@ -20,7 +20,8 @@ A split that keeps all four people busy in parallel:
 - [ ] DePlot on 50 charts per source; eyeball the tables; then the full run (owner: ___)
 - [ ] Qwen on 50 charts per source; read 20 descriptions for errors; then the full run with vLLM (owner: ___)
 - [ ] Qwen `--prompt metadata` on CRBench for the metadata baseline (owner: ___)
-- [ ] Set up Sol by following `docs/SOL.md`; run `myaccounts` to see if you need `-q class` (owner: ___)
+- [ ] Everyone: set up Sol by following `docs/SOL.md` steps 1–5 (course accounts: `-p public -q class`) (owner: all)
+- [ ] Agree on shard counts and split DePlot/Qwen shards across the four accounts (owner: ___)
 
 ## Phase 2: baselines (2 weeks)
 

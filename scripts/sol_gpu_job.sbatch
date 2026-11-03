@@ -5,18 +5,20 @@
 #   sbatch --export=ALL,STEP=qwen,SOURCE=crbench   scripts/sol_gpu_job.sbatch
 #   sbatch --export=ALL,STEP=qwen_meta,SOURCE=crbench --array=0 scripts/sol_gpu_job.sbatch
 #
-# htc: up to 4 h per job, never preempted, usually starts soonest. The scripts skip
-# charts that are already done, so if a shard hits the 4 h limit, submit it again.
-# For longer jobs use "-p public -t 1-0". With a course (class) account, add
-# "-q class": at most 2 running jobs, so the other array tasks simply wait their turn.
+# Defaults are for CSE 576 course accounts (QoS "class", public partition): at most
+# 2 running and 10 queued jobs per user, 24 h per job, 960 GPU-minutes across your
+# running jobs. Two 1-GPU jobs of 8 h use exactly 960, so "%2" runs two shards at a time.
+# Each array task counts as a queued job: keep the total you submit at 10 or fewer.
+# The scripts skip charts that are already done, so a TIMEOUT just means submit again.
+# Research (public) accounts: sbatch -p htc -q public -t 0-4 ... (overrides these lines).
 #SBATCH -J qacr-gpu
-#SBATCH -p htc
-#SBATCH -q public
-#SBATCH -t 0-4
+#SBATCH -p public
+#SBATCH -q class
+#SBATCH -t 0-8
 #SBATCH -G a100:1
 #SBATCH -c 8
 #SBATCH --mem=64G
-#SBATCH --array=0-3
+#SBATCH --array=0-3%2
 #SBATCH -o logs/%x_%A_%a.out
 
 set -euo pipefail

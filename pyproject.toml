@@ -21,7 +21,6 @@ dependencies = [
 
 [project.optional-dependencies]
 models = ["transformers>=4.49", "accelerate", "huggingface_hub", "sentencepiece"]
-vllm = ["vllm"]
 dev = ["pytest"]
 
 [tool.setuptools.packages.find]

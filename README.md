@@ -55,7 +55,7 @@ docs/SOL.md                step-by-step guide for ASU's Sol cluster
 ```bash
 conda create -n qacr python=3.11 -y && conda activate qacr
 pip install torch                        # pick the build for your machine from pytorch.org
-pip install -e ".[models,dev]"           # add ,vllm on the GPU machine for the fast Qwen backend
+pip install -e ".[models,dev]"
 make test                                # 26 tests should pass
 ```
 
@@ -101,7 +101,7 @@ python -m qacr.preprocess.qwen_describe --source crbench --prompt metadata   # t
 
 Run every source: `chartqa`, `c2t_statista`, `c2t_pew` and `crbench`. Add `--skip-excluded` to skip charts removed in step 2. Jobs resume where they stopped. To split one source over several GPUs (or teammates), use `--shard i --num-shards n`. On ASU Sol, follow **[docs/SOL.md](docs/SOL.md)**, e.g. `sbatch --export=ALL,STEP=qwen,SOURCE=crbench scripts/sol_gpu_job.sbatch`.
 
-**Compute.** That's about 83k charts. Qwen-7B is the expensive part: at roughly 1–2 s per chart on one A100 with plain transformers, it comes to tens of GPU-hours. Use `--set qwen.backend=vllm` for the full run, and `qwen.model=Qwen/Qwen2.5-VL-3B-Instruct` while developing. DePlot is much cheaper.
+**Compute.** That's about 83k charts. Qwen-7B is the expensive part: at roughly 1–2 s per chart on one A100 with plain transformers, it comes to tens of GPU-hours. For the full run, use `--set qwen.backend=server` with any OpenAI-compatible vLLM server (on Sol: `scripts/sol_qwen_server.sbatch`, which uses RC's shared vLLM container), and `qwen.model=Qwen/Qwen2.5-VL-3B-Instruct` while developing. DePlot is much cheaper.
 
 ### 4. Encode with frozen BGE
 

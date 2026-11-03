@@ -4,7 +4,9 @@
     python -m qacr.preprocess.qwen_describe --source crbench --prompt metadata   # metadata baseline text
 
 Output: cache/<source>/qwen_<prompt>.shard<k>.jsonl rows {"chart_id", "text"}.
-Use --set qwen.backend=vllm for the full run (needs `pip install vllm`).
+Backends: hf (transformers, default) or server (any OpenAI-compatible endpoint, e.g. a
+vLLM server from Sol's shared container via scripts/sol_qwen_server.sbatch, or the RC
+LLM API). The server backend is much faster for the full run.
 """
 from __future__ import annotations
 
@@ -59,24 +61,68 @@ def _generate_hf(cfg, images, prompt, state):
     return [t.strip() for t in processor.batch_decode(out, skip_special_tokens=True)]
 
 
-def _data_url(img) -> str:
+def _data_url(img, max_pixels: int | None = None) -> str:
+    """PNG data URL; large images are shrunk to max_pixels first (saves upload time)."""
+    if max_pixels and img.width * img.height > max_pixels:
+        scale = (max_pixels / (img.width * img.height)) ** 0.5
+        img = img.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))))
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
-def _generate_vllm(cfg, images, prompt, state):
-    if "llm" not in state:
-        from vllm import LLM, SamplingParams
+def _post_chat(url: str, payload: dict, api_key: str | None, retries: int = 6, timeout: int = 600) -> str:
+    """One OpenAI-style chat completion, retrying when the server is busy (429/5xx)."""
+    import json
+    import time
+    import urllib.error
+    import urllib.request
 
-        state["llm"] = LLM(model=cfg.qwen.model, limit_mm_per_prompt={"image": 1}, max_model_len=8192,
-                           mm_processor_kwargs={"min_pixels": cfg.qwen.min_pixels, "max_pixels": cfg.qwen.max_pixels})
-        state["params"] = SamplingParams(temperature=0.0, max_tokens=cfg.qwen.max_new_tokens)
-    convs = [[{"role": "user", "content": [
-        {"type": "image_url", "image_url": {"url": _data_url(img)}},
-        {"type": "text", "text": prompt}]}] for img in images]
-    outs = state["llm"].chat(convs, state["params"], use_tqdm=False)
-    return [o.outputs[0].text.strip() for o in outs]
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    data = json.dumps(payload).encode()
+    for attempt in range(retries):
+        try:
+            req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = json.loads(resp.read())
+            return (body["choices"][0]["message"].get("content") or "").strip()
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (408, 429, 500, 502, 503, 504) or attempt == retries - 1:
+                raise RuntimeError(f"HTTP {exc.code}: {exc.read()[:300]!r}") from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            if attempt == retries - 1:
+                raise RuntimeError(f"request failed: {exc}") from exc
+        time.sleep(min(60, 2 ** attempt))
+    raise RuntimeError("unreachable")
+
+
+def _generate_server(cfg, images, prompt, state):
+    """Any OpenAI-compatible endpoint: a vLLM server from Sol's shared container
+    (scripts/sol_qwen_server.sbatch) or the RC LLM API (https://openai.rc.asu.edu/v1)."""
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+
+    qc = cfg.qwen
+    url = qc.server_url.rstrip("/") + "/chat/completions"
+    api_key = os.environ.get(qc.get("api_key_env") or "OPENAI_API_KEY")
+    model = qc.get("server_model") or qc.model
+
+    def one(img):
+        payload = {
+            "model": model,
+            "messages": [{"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": _data_url(img, qc.max_pixels)}},
+                {"type": "text", "text": prompt}]}],
+            "temperature": 0.0,
+            "max_tokens": qc.max_new_tokens,
+        }
+        return _post_chat(url, payload, api_key)
+
+    if "pool" not in state:
+        state["pool"] = ThreadPoolExecutor(max_workers=int(qc.get("concurrency", 16)))
+    return list(state["pool"].map(one, images))
 
 
 def main():
@@ -88,9 +134,11 @@ def main():
 
     name = f"qwen_{args.prompt}"
     todo = charts_to_process(cfg, args, done_ids(cfg, args.source, name))
-    generate = _generate_vllm if cfg.qwen.backend == "vllm" else _generate_hf
-    # vLLM schedules its own batching, so give it bigger chunks.
-    size = cfg.qwen.batch_size * (32 if cfg.qwen.backend == "vllm" else 1)
+    if cfg.qwen.backend not in ("hf", "server"):
+        raise SystemExit("qwen.backend must be hf or server")
+    generate = _generate_server if cfg.qwen.backend == "server" else _generate_hf
+    # the server batches requests itself, so send bigger chunks between cache writes
+    size = int(cfg.qwen.get("concurrency", 16)) * 4 if cfg.qwen.backend == "server" else cfg.qwen.batch_size
     out_path = cache_dir(cfg, args.source) / f"{name}.shard{args.shard}.jsonl"
     state: dict = {}
     for batch in tqdm(list(batched(todo, size)), desc=name):

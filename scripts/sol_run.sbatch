@@ -5,10 +5,11 @@
 #   sbatch scripts/sol_run.sbatch make train-all
 #   sbatch scripts/sol_run.sbatch python -m qacr.evaluate.run --checkpoints runs/*/best.pt
 # Arguments after the script name are the command. Logs go to logs/qacr-run_<jobid>.out.
+# Defaults are for course accounts; research accounts: sbatch -p htc -q public -t 0-4 ...
 #SBATCH -J qacr-run
-#SBATCH -p htc
-#SBATCH -q public
-#SBATCH -t 0-4
+#SBATCH -p public
+#SBATCH -q class
+#SBATCH -t 0-8
 #SBATCH -G 1
 #SBATCH -c 8
 #SBATCH --mem=48G
