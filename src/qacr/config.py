@@ -58,7 +58,7 @@ def base_parser(description: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--config", default="configs/default.yaml")
     parser.add_argument(
-        "--set", nargs="*", default=[], metavar="KEY=VALUE",
+        "--set", nargs="*", action="extend", default=[], metavar="KEY=VALUE",
         help="override config values, e.g. --set model.gate=global train.epochs=5",
     )
     return parser

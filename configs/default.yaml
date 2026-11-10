@@ -36,7 +36,7 @@ dedup:
 
 deplot:
   model: google/deplot
-  batch_size: 16
+  batch_size: 64            # 16 ran ~1 chart/s on an A100 80 GB; larger batches use the GPU better
   max_new_tokens: 512
 
 qwen:
@@ -50,7 +50,7 @@ qwen:
   api_key_env: OPENAI_API_KEY          # env var holding the key (only needed for the RC API)
   concurrency: 16                      # parallel requests (use ~4 for the shared RC API)
   batch_size: 8                        # hf backend only
-  max_new_tokens: 160
+  max_new_tokens: 256                  # 160 cut descriptions off mid-sentence
   max_pixels: 1003520                  # 1280 * 28 * 28
   min_pixels: 200704                   # 256 * 28 * 28
 

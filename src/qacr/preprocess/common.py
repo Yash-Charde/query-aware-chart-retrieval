@@ -28,10 +28,11 @@ def charts_to_process(cfg, args, done: set[str]) -> list[dict]:
         excluded = read_lines(Path(cfg.paths.processed) / "excluded_charts.txt")
         charts = [c for c in charts if c["chart_id"] not in excluded]
     todo = [c for c in charts if c["chart_id"] not in done]
+    already = len(charts) - len(todo)
     if args.limit:
         todo = todo[: args.limit]
-    log.info("%s shard %d/%d: %d charts to process (%d already done)",
-             args.source, args.shard, args.num_shards, len(todo), len(charts) - len(todo))
+    log.info("%s shard %d/%d: %d charts to process (%d already done, %d in this shard)",
+             args.source, args.shard, args.num_shards, len(todo), already, len(charts))
     return todo
 
 

@@ -40,3 +40,12 @@ def test_cohens_kappa():
 
     assert cohens_kappa(["a", "b", "a", "b"], ["a", "b", "a", "b"]) == 1.0
     assert abs(cohens_kappa(["a", "a", "b", "b"], ["a", "b", "a", "b"])) < 1e-9
+
+
+def test_set_overrides_accumulate():
+    """Two --set flags must add up (job scripts add their own --set after the user's)."""
+    from qacr.config import base_parser, load_config
+
+    args = base_parser("t").parse_args(["--set", "qwen.backend=server", "--set", "qwen.max_new_tokens=99"])
+    cfg = load_config("configs/default.yaml", args.set)
+    assert cfg.qwen.backend == "server" and cfg.qwen.max_new_tokens == 99
