@@ -28,16 +28,23 @@ MODEL="${QWEN_MODEL:-Qwen/Qwen2.5-VL-7B-Instruct}"
 PORT=$(shuf -i 8000-9000 -n 1)
 SERVER_LOG="logs/vllm_${SLURM_JOB_ID}_${SLURM_ARRAY_TASK_ID:-0}.log"
 
-apptainer run --nv \
+# "apptainer exec" passes arguments through unchanged. ("apptainer run" goes through the
+# image's runscript, which strips the quotes from JSON options like {"image":1}.)
+if apptainer exec "$SIF" which vllm > /dev/null 2>&1; then
+  SERVE=(vllm serve "$MODEL")
+else  # older images without the vllm command-line tool
+  SERVE=(python3 -m vllm.entrypoints.openai.api_server --model "$MODEL")
+fi
+apptainer exec --nv \
   --bind /scratch \
   --env PYTORCH_ALLOC_CONF=$PYTORCH_ALLOC_CONF \
   --env HF_HOME=$HF_HOME \
   "$SIF" \
-  --model "$MODEL" \
+  "${SERVE[@]}" \
   --host 127.0.0.1 --port "$PORT" \
   --max-model-len 8192 \
-  --limit-mm-per-prompt '{"image": 1}' \
-  --mm-processor-kwargs '{"max_pixels": 1003520}' \
+  --limit-mm-per-prompt '{"image":1}' \
+  --mm-processor-kwargs '{"max_pixels":1003520}' \
   --gpu-memory-utilization 0.90 \
   > "$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
