@@ -66,13 +66,13 @@ If the second line prints `False`: look at "CUDA Version" in the top right of `n
 salloc -p public -q class -t 0-8 -c 4
 bash scripts/download_data.sh            # ChartQA, Chart-to-Text, CRBench → data/raw
 bash scripts/sol_download_models.sh      # DePlot, BGE, Qwen2.5-VL-7B → /scratch/$USER/hf_cache
-python -m qacr.data.crbench --inspect    # shows CRBench's files and fields
+python -m qacr.data.crbench --inspect    # expect: 21,862 charts, 195 precise + 131 fuzzy queries, 247 groups
 exit
 ```
 
 If a download fails with a network error inside the session, ask in #rc-support whether compute nodes can reach GitHub and Hugging Face.
 
-Fill in `data.crbench.*` in `configs/default.yaml` (`nano configs/default.yaml`) from what `--inspect` printed.
+CRBench needs no configuration: step 6 extracts its images from the `.arrow` files and links every query to its chart and its 5-chart look-alike group.
 
 ## 6. Prepare the data and remove the CRBench overlap (CPU job)
 

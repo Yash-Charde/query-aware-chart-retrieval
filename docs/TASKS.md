@@ -14,7 +14,7 @@ A split that keeps all four people busy in parallel:
 ## Phase 1: data and preprocessing (2 weeks)
 
 - [ ] Everyone: set up the environment, run `make test` (owner: all)
-- [ ] Download the datasets, run `python -m qacr.data.crbench --inspect`, fill in `data.crbench.*` (owner: ___)
+- [ ] Download the datasets; `python -m qacr.data.crbench --inspect` should show 21,862 charts and 326 queries (owner: ___)
 - [ ] `python -m qacr.data.prepare`; check the counts against the README table (owner: ___)
 - [ ] `python -m qacr.data.dedup`; record how many training charts overlap with CRBench (owner: ___)
 - [ ] DePlot on 50 charts per source; eyeball the tables; then the full run (owner: ___)

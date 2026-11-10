@@ -24,7 +24,7 @@ from ..config import base_parser, load_config
 from ..data.store import ChartStore, QuerySet
 from ..encode.bge import metadata_text
 from ..io import load_charts, load_text_cache, resolve_device
-from .metrics import evaluate_rankings, mean_metrics, topk_from_scores
+from .metrics import evaluate_rankings, mean_metrics, query_metrics, topk_from_scores
 from .scoring import cosine_scorer, mixed_cosine_scorer, model_scorer, rrf_from_tops
 
 log = logging.getLogger(__name__)
@@ -51,6 +51,27 @@ def load_qtypes(path) -> dict[str, str]:
         return {}
     with open(path) as f:
         return {r["query_id"]: r["qtype"] for r in csv.DictReader(f) if r.get("qtype")}
+
+
+def group_eval(score_fn, queries: QuerySet, chunk: int = 256) -> list[dict | None]:
+    """Rank each query's 5 look-alike charts (CRBench groups) by the method's scores.
+
+    Ties are broken against the relevant chart, so a method that scores every
+    candidate the same cannot win just because the target happens to come first.
+    """
+    out: list[dict | None] = []
+    for s in range(0, len(queries), chunk):
+        e = min(s + chunk, len(queries))
+        S = np.asarray(score_fn(s, e))
+        for r, i in enumerate(range(s, e)):
+            cands = queries.candidates[i]
+            if not cands:
+                out.append(None)
+                continue
+            rel = queries.relevance[i]
+            order = sorted(cands, key=lambda c: (-float(S[r, c]), rel.get(c, 0) > 0))
+            out.append(query_metrics(order, rel, ks=(1,), ndcg_k=len(cands)))
+    return out
 
 
 def grouped(per_query, keys):
@@ -80,7 +101,8 @@ def main():
     log.info("%s: %d queries over %d charts", source, len(queries), len(store))
     qtypes = load_qtypes(cfg.eval.qtype_file)
 
-    runs = {}  # method -> (top, alphas or None)
+    runs = {}  # method -> (top, alphas or None, group results or None)
+    has_groups = any(c for c in queries.candidates)
     tops = {}
     for m in args.methods:
         if m == "zs_desc":
@@ -105,7 +127,7 @@ def main():
         else:
             raise ValueError(f"unknown method {m}")
         tops[m] = topk_from_scores(fn, len(queries), depth)
-        runs[m] = (tops[m], None)
+        runs[m] = (tops[m], None, group_eval(fn, queries) if has_groups else None)
 
     if args.checkpoints:
         from ..train import load_model
@@ -116,16 +138,20 @@ def main():
             top = topk_from_scores(score_fn, len(queries), depth)
             alphas = np.concatenate([alpha_fn(s, min(s + 256, len(queries)), top)
                                      for s in range(0, len(queries), 256)])
-            runs[label] = (top, alphas)
+            runs[label] = (top, alphas, group_eval(score_fn, queries) if has_groups else None)
 
     out_dir = Path(cfg.paths.results) / (args.name or f"{source}{'_' + args.split if args.split else ''}")
     (out_dir / "per_query").mkdir(parents=True, exist_ok=True)
     all_metrics = {}
-    for method, (top, alphas) in runs.items():
+    for method, (top, alphas, groups) in runs.items():
         overall, per_query = evaluate_rankings(top, queries.relevance, ks, nk)
         kinds = grouped(per_query, queries.kinds)
         types = grouped(per_query, [qtypes.get(q) for q in queries.ids])
         entry = {"overall": overall, "by_kind": kinds, "by_qtype": types}
+        if groups is not None:
+            done = [g for g in groups if g]
+            entry["group"] = mean_metrics(done) | {"n": len(done)}
+            entry["group_by_kind"] = grouped([g for g in groups if g], [k for g, k in zip(groups, queries.kinds) if g])
         if alphas is not None:
             entry["alpha_mean"] = float(alphas.mean())
             entry["alpha_by_qtype"] = {t: float(np.mean([a for a, q in zip(alphas, queries.ids) if qtypes.get(q) == t]))
@@ -137,14 +163,24 @@ def main():
                        "top10": [store.ids[j] for j in top[i][:10]], **q}
                 if alphas is not None:
                     row["alpha"] = float(alphas[i])
+                if groups is not None and groups[i] is not None:
+                    row["group_top1"] = groups[i]["top1"]
+                    row["group_mrr"] = groups[i]["mrr"]
                 f.write(json.dumps(row) + "\n")
 
     (out_dir / "metrics.json").write_text(json.dumps(all_metrics, indent=2))
     cols = [f"recall@{k}" for k in ks] + ["mrr", f"ndcg@{nk}", "top1"]
-    lines = ["| method | " + " | ".join(cols) + " | alpha |", "|" + "---|" * (len(cols) + 2)]
+    show_group = any("group" in e for e in all_metrics.values())
+    extra = ["group top1"] if show_group else []
+    lines = ["| method | " + " | ".join(cols + extra) + " | alpha |", "|" + "---|" * (len(cols) + len(extra) + 2)]
     for method, e in all_metrics.items():
-        vals = " | ".join(f"{100 * e['overall'][c]:.1f}" for c in cols)
-        lines.append(f"| {method} | {vals} | {e.get('alpha_mean', float('nan')):.2f} |")
+        vals = [f"{100 * e['overall'][c]:.1f}" for c in cols]
+        if show_group:
+            vals.append(f"{100 * e['group']['top1']:.1f}" if "group" in e else "-")
+        lines.append(f"| {method} | {' | '.join(vals)} | {e.get('alpha_mean', float('nan')):.2f} |")
+    if show_group:
+        lines.append("\n`group top1`: how often the correct chart ranks first among its 5 look-alike charts "
+                     "(chance = 20%).")
     summary = "\n".join(lines)
     (out_dir / "summary.md").write_text(summary + "\n")
     print(summary)

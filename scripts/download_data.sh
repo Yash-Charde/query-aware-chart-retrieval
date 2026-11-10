@@ -16,4 +16,4 @@ from huggingface_hub import snapshot_download
 snapshot_download("lutaoyan/CRBench", repo_type="dataset", local_dir="CRBench")
 PY
 
-echo "Done. Next: python -m qacr.data.crbench --inspect"
+echo "Done. Check CRBench with: python -m qacr.data.crbench --inspect"

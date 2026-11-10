@@ -28,14 +28,8 @@ data:
   # (a source can override it with its own query_field): first_sentence | title | caption
   c2t_query_field: first_sentence
   crbench:
-    root: data/raw/CRBench
-    # Fill these in after `python -m qacr.data.crbench --inspect` (see README, step 1).
-    queries_file: null      # path relative to root, e.g. queries.json
-    charts_dir: null        # folder (relative to root) holding the chart images
-    query_id_field: null    # optional; row index is used if null
-    query_text_field: null
-    positives_field: null   # field with the relevant chart file name(s) or id(s)
-    query_kind_field: null  # "precise" / "fuzzy" label, if present
+    root: data/raw/CRBench   # arrow corpus + precise.json/fuzzy.json + images_sorted/ (see data/crbench.py)
+    corpus_dir: corpus       # where the 21,862 images are extracted, relative to root
 
 dedup:
   phash_max_distance: 4     # Hamming distance on 64-bit perceptual hashes

@@ -67,10 +67,10 @@ Steps 3 and 4 need a GPU. Everything else runs on a laptop, because training onl
 
 ```bash
 bash scripts/download_data.sh            # ChartQA + Chart-to-Text (GitHub), CRBench (Hugging Face)
-python -m qacr.data.crbench --inspect    # see CRBench's files and fields
+python -m qacr.data.crbench --inspect    # quick check: 21,862 charts, 195 precise + 131 fuzzy queries, 247 groups
 ```
 
-The CRBench loader is driven by field names, because the Hugging Face file layout wasn't checked when this was written. Fill in `data.crbench.*` in `configs/default.yaml` from what `--inspect` prints: the queries file, the image folder, and the fields with the query text, the relevant chart(s) and the precise/fuzzy label. If the images are stored inside parquet files, add a short extraction step in `src/qacr/data/crbench.py`. Then:
+CRBench needs no configuration. Its 21,862 charts are stored inside 9 `.arrow` files; `prepare` extracts them once to `data/raw/CRBench/corpus/`. Each query in `precise.json` (195, content-based) and `fuzzy.json` (131, purpose-based) names its target chart through `origin_path`. Each query also belongs to a group in `images_sorted/<id>/` of 5 visually similar charts (the target plus 4 look-alikes), which evaluation uses as a second, harder test. Then:
 
 ```bash
 python -m qacr.data.prepare              # all four sources
@@ -83,7 +83,7 @@ Expected counts (the first three were checked against the real files):
 | ChartQA (augmented) | 15,474 / 680 / 987 | 20,901 / 960 / 1,250 |
 | Chart-to-Text Statista | 24,368 / 5,221 / 5,222 | ≈27.8k in total (pseudo-queries) |
 | Chart-to-Text Pew | 6,500 / 1,392 / 1,393 | ≈7.3k in total after filtering |
-| CRBench | 21,862 (test only) | 326 |
+| CRBench | 21,862 (test only) | 326 (195 precise + 131 fuzzy), each with a 5-chart look-alike group |
 
 ### 2. Remove training charts that also appear in CRBench
 
@@ -134,14 +134,14 @@ python -m qacr.index build  --checkpoint runs/query_gate/best.pt
 python -m qacr.index search --checkpoint runs/query_gate/best.pt --query "Honda overtakes Toyota after 2021"
 ```
 
-`results/crbench/summary.md` has the main table. `metrics.json` adds the breakdowns by precise/fuzzy and by query type, plus mean α per query type. To get the query-type breakdown, two teammates each label all 326 queries in a copy of `data/annotations/crbench_qtypes.csv.template` (numerical / trend / comparison / mixed). Check agreement with `python -m qacr.evaluate.agreement a.csv b.csv`, resolve the disagreements, and save the final labels as `data/annotations/crbench_qtypes.csv`.
+`results/crbench/summary.md` has the main table: full-corpus ranking metrics plus `group top1` (how often the correct chart beats its 4 look-alikes). `metrics.json` adds the breakdowns by precise/fuzzy and by query type, plus mean α per query type. To get the query-type breakdown, two teammates each label all 326 queries in a copy of `data/annotations/crbench_qtypes.csv.template` (numerical / trend / comparison / mixed). Check agreement with `python -m qacr.evaluate.agreement a.csv b.csv`, resolve the disagreements, and save the final labels as `data/annotations/crbench_qtypes.csv`.
 
 ## Experiments → research questions
 
 | RQ | Comparison | Command |
 |---|---|---|
 | RQ1: does a learned per-query weight help? | `query_gate` vs `sem_only`, `table_only`, `fixed`, `global`, zero-shot, RRF | steps 5–7 |
-| RQ2: visually similar distractors | CRBench's target-and-distractor groups; per-query-type results; α by type | step 7, `metrics.json` |
+| RQ2: visually similar distractors | `group top1`: the correct chart vs its 4 look-alikes in each CRBench group (chance 20%); per-query-type results; α by type | step 7, `summary.md` / `metrics.json` |
 | RQ3: transfer to BI charts | validation MRR (ChartQA/Chart-to-Text) vs CRBench | `log.jsonl` vs step 7 |
 | RQ4: reliability-aware gate | `reliability_gate` vs `query_gate`; DePlot error rate; gold-table upper bound | below |
 

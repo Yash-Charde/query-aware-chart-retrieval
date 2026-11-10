@@ -16,6 +16,7 @@ dependencies = [
     "imagehash",
     "rank-bm25",
     "faiss-cpu",
+    "pyarrow",
     "torch",
 ]
 

@@ -41,8 +41,12 @@ def _make_source(cfg, source, splits, rng, qtypes):
             flag[-1 if numeric else -2] = 0.8
             base = v[i] if numeric else u[i]
             qid = f"{source}/{split}/q{i}"
+            group = None
+            if split == "test":  # CRBench-style 5-chart group: the target + 4 others
+                others = [j for j in rng.choice(n, size=5, replace=False) if j != i][:4]
+                group = sorted([cid] + [f"{source}/{split}/{j}" for j in others])
             queries.append(make_query(qid, source, split, f"query {i}", [cid],
-                                      kind="precise" if i % 3 else "fuzzy"))
+                                      kind="precise" if i % 3 else "fuzzy", extra={"candidates": group}))
             qids.append(qid)
             qv.append(_unit(base + 0.2 * rng.normal(size=D) + flag))
             qtypes[qid] = "numeric" if numeric else "semantic"
@@ -94,6 +98,8 @@ def test_pipeline(tmp_path):
     assert qg["overall"]["mrr"] > fixed["overall"]["mrr"]       # and that beats equal weighting
     assert qg["overall"]["mrr"] > metrics["zs_equal"]["overall"]["mrr"]
     assert set(qg["by_kind"]) == {"precise", "fuzzy"}
+    assert qg["group"]["n"] == 300 and qg["group"]["top1"] > 0.5            # 5-chart groups (chance 0.2)
+    assert "group top1" in (tmp_path / "results" / "synth_eval" / "summary.md").read_text()
 
     out = _run("qacr.index", cfg_path, "build", "--checkpoint", ckpts[1])
     assert "indexed 300 charts (64-d)" in out

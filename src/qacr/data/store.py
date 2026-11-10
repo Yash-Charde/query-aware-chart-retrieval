@@ -82,7 +82,7 @@ class QuerySet:
 
     def __init__(self, cfg, sources, split, store: ChartStore):
         self.ids, self.texts, self.srcs, self.kinds = [], [], [], []
-        self.positives, self.relevance, H = [], [], []
+        self.positives, self.relevance, self.candidates, H = [], [], [], []
         dropped = 0
         for source in sources:
             q_ix, q_emb = _lookup(cfg, source, "query")
@@ -102,6 +102,9 @@ class QuerySet:
                 self.kinds.append(q.get("kind"))
                 self.positives.append(pos)
                 self.relevance.append({store.index[c]: float(grades.get(c, 1.0)) for c in q["positives"] if c in store.index})
+                cands = (q.get("extra") or {}).get("candidates")
+                cands = [store.index[c] for c in cands if c in store.index] if cands else []
+                self.candidates.append(cands if len(cands) > 1 else None)  # look-alike group (CRBench)
                 H.append(q_emb[q_ix[q["query_id"]]])
         if dropped:
             log.warning("%s/%s: dropped %d queries whose charts are missing", sources, split, dropped)
