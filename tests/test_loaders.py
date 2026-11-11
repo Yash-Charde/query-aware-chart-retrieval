@@ -157,6 +157,24 @@ def test_group_eval_breaks_ties_against_target():
     assert res[2] is None
 
 
+def test_group_eval_mixed_group_sizes():
+    """Real CRBench groups can have 4-6 distinct charts; averaging must not break."""
+    import torch
+    from types import SimpleNamespace
+    from qacr.evaluate.metrics import mean_metrics
+    from qacr.evaluate.run import group_eval
+
+    class Q(SimpleNamespace):
+        def __len__(self):
+            return 2
+    qs = Q(candidates=[[0, 1, 2, 3, 4], [0, 1, 2, 3]], relevance=[{0: 1.0}, {1: 1.0}])
+    scores = torch.tensor([[0.9, 0.1, 0.2, 0.3, 0.4], [0.9, 0.1, 0.2, 0.3, 0.0]])
+    res = group_eval(lambda s, e: scores[s:e], qs)
+    assert [r["group_size"] for r in res] == [5, 4]
+    avg = mean_metrics(res)
+    assert avg["top1"] == 0.5 and "ndcg" in avg and 0 < avg["ndcg"] < 1
+
+
 def test_dedup(tmp_path):
     _img(tmp_path / "a.png")
     _img(tmp_path / "a_copy.png")

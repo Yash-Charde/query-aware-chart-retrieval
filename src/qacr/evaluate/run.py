@@ -70,7 +70,11 @@ def group_eval(score_fn, queries: QuerySet, chunk: int = 256) -> list[dict | Non
                 continue
             rel = queries.relevance[i]
             order = sorted(cands, key=lambda c: (-float(S[r, c]), rel.get(c, 0) > 0))
-            out.append(query_metrics(order, rel, ks=(1,), ndcg_k=len(cands)))
+            m = query_metrics(order, rel, ks=(1,), ndcg_k=len(cands))
+            # groups can hold 4-6 distinct charts, so use one name for nDCG over the whole group
+            m["ndcg"] = m.pop(f"ndcg@{len(cands)}")
+            m["group_size"] = len(cands)
+            out.append(m)
     return out
 
 

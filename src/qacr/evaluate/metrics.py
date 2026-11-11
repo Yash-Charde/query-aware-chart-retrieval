@@ -34,6 +34,7 @@ def mean_metrics(per_query: list[dict]) -> dict:
     if not per_query:
         return {}
     keys = [k for k, v in per_query[0].items() if isinstance(v, (int, float))]
+    keys = [k for k in keys if all(k in q for q in per_query)]  # only metrics every query has
     return {k: float(np.mean([q[k] for q in per_query])) for k in keys}
 
 
