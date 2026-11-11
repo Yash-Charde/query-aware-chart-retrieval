@@ -46,3 +46,17 @@ def test_query_filter():
     assert looks_like_query("Number of venture capital funds in Germany as of 2016")
     assert not looks_like_query("United States 55 80 Spain 78 German 86 Spanish 69")
     assert not looks_like_query("Hispanic")
+
+
+def test_cache_reads_only_shard_files(tmp_path):
+    """Files that merely start with the step name (deplot_quality.jsonl) must be ignored."""
+    from qacr.config import load_config
+    from qacr.io import done_ids, load_text_cache, write_jsonl
+
+    cfg = load_config("configs/default.yaml", [f"paths.cache={tmp_path}"])
+    write_jsonl(tmp_path / "src" / "deplot.shard0.jsonl", [{"chart_id": "a", "table": "x | 1"},
+                                                           {"chart_id": "b", "error": "image: broken"}])
+    write_jsonl(tmp_path / "src" / "deplot.shard1.jsonl", [{"chart_id": "c", "table": "y | 2"}])
+    write_jsonl(tmp_path / "src" / "deplot_quality.jsonl", [{"chart_id": "z", "f1": 0.9}])
+    assert load_text_cache(cfg, "src", "deplot", "table") == {"a": "x | 1", "c": "y | 2"}
+    assert done_ids(cfg, "src", "deplot") == {"a", "c"}

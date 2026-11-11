@@ -46,13 +46,22 @@ def load_queries(cfg, source: str) -> list[dict]:
     return read_jsonl(processed_dir(cfg, source) / "queries.jsonl")
 
 
+def cache_shards(cfg, source: str, name: str) -> list[Path]:
+    """The shard files a preprocessing step wrote: <name>.shard<k>.jsonl only.
+
+    The exact pattern matters: other files in the folder that merely start with the
+    same name (e.g. deplot_quality.jsonl from the analysis step) must not be read.
+    """
+    return sorted(cache_dir(cfg, source).glob(f"{name}.shard*.jsonl"))
+
+
 def load_text_cache(cfg, source: str, name: str, field: str) -> dict[str, str]:
-    """Read every shard of a text cache (e.g. deplot*.jsonl) into {chart_id: text}.
+    """Read every shard of a text cache (e.g. deplot.shard0.jsonl) into {chart_id: text}.
 
     Rows with an "error" key are skipped so failed charts are re-run next time.
     """
     out: dict[str, str] = {}
-    for path in sorted(cache_dir(cfg, source).glob(f"{name}*.jsonl")):
+    for path in cache_shards(cfg, source, name):
         for row in read_jsonl(path):
             if row.get("error"):
                 continue
@@ -62,7 +71,7 @@ def load_text_cache(cfg, source: str, name: str, field: str) -> dict[str, str]:
 
 def done_ids(cfg, source: str, name: str) -> set[str]:
     done: set[str] = set()
-    for path in cache_dir(cfg, source).glob(f"{name}*.jsonl"):
+    for path in cache_shards(cfg, source, name):
         done.update(r["chart_id"] for r in read_jsonl(path) if not r.get("error"))
     return done
 
