@@ -60,6 +60,15 @@ bge:
   max_length: 512
   query_instruction: "Represent this sentence for searching relevant passages: "
 
+# Image-text baseline (qacr.encode.clip): the query is matched directly against the chart
+# image, as in CLIP-based retrievers such as ChartFinder. Not part of our method.
+clip:
+  model: openai/clip-vit-large-patch14   # ViT-L/14, the backbone family ChartFinder builds on
+  name: clip                             # prefix of the cached vectors and of the method names
+  image_batch_size: 64
+  text_batch_size: 256
+  fusion_weight: 0.5                     # zs_clip_desc: weight of the CLIP score (after per-query z-scoring)
+
 # Which table vectors the table branch uses: table (DePlot) | gold_table (ablation upper bound)
 table_field: table
 

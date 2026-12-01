@@ -135,6 +135,13 @@ sbatch scripts/sol_run.sbatch bash -c 'python -m qacr.evaluate.run && python -m 
 cat results/crbench/summary.md
 ```
 
+Optional, the CLIP image-text baseline (download the model once in a CPU session with `MODELS=openai/clip-vit-large-patch14 bash scripts/sol_download_models.sh`):
+
+```bash
+sbatch scripts/sol_run.sbatch bash -c 'python -m qacr.encode.clip --source crbench && python -m qacr.evaluate.run --methods zs_desc zs_clip zs_clip_desc rrf_clip_desc --name crbench_clip'
+cat results/crbench_clip/summary.md
+```
+
 ## 11. Train every model and evaluate
 
 ```bash

@@ -39,6 +39,7 @@ src/qacr/
   data/                    loaders → data/processed/<source>/{charts,queries}.jsonl, CRBench-overlap check
   preprocess/              DePlot and Qwen passes (resumable, shardable), table parsing, reliability features
   encode/bge.py            frozen BGE → cache/<source>/emb/*.npy
+  encode/clip.py           frozen CLIP on chart images + queries (image-text comparison baseline)
   model/                   projection heads, six gate modes, contrastive loss
   train.py                 training loop, hard-negative mining, best-MRR checkpoint
   index.py                 FAISS index build + live search
@@ -116,6 +117,23 @@ python -m qacr.evaluate.run                                   # zs_desc, zs_tabl
 python -m qacr.evaluate.deplot_quality --source chartqa --split val
 ```
 
+#### Image-text baseline with CLIP
+
+ChartFinder, the published CRBench baseline, is CLIP-based: it matches the question against the chart image itself. To test that idea on our own setup, encode the CRBench images and queries with frozen CLIP ViT-L/14 and evaluate three extra methods:
+
+```bash
+python -m qacr.encode.clip --source crbench        # needs the CRBench images in data/raw/CRBench/corpus
+python -m qacr.evaluate.run --methods zs_desc zs_clip zs_clip_desc rrf_clip_desc --name crbench_clip
+```
+
+| Method | What it scores |
+|---|---|
+| `zs_clip` | CLIP: query text vs chart image, no description or table |
+| `zs_clip_desc` | CLIP image score + our description score, each z-scored per query, mixed 50/50 (`clip.fusion_weight`) |
+| `rrf_clip_desc` | Reciprocal rank fusion of `zs_clip` and `zs_desc` |
+
+CLIP reads at most 77 tokens of a query; the encoder logs how many queries were truncated. Other CLIP-style models work the same way, for example `--set clip.model=openai/clip-vit-large-patch14-336 clip.name=clip336` (then the methods are `zs_clip336`, ...), or SigLIP with `clip.model=google/siglip-so400m-patch14-384 clip.name=siglip`. The CLIP methods are also part of the default `qacr.evaluate.run` list once the vectors exist.
+
 ### 6. Train the main model and every gate baseline
 
 ```bash
@@ -141,6 +159,7 @@ python -m qacr.index search --checkpoint runs/query_gate/best.pt --query "Honda 
 | RQ | Comparison | Command |
 |---|---|---|
 | RQ1: does a learned per-query weight help? | `query_gate` vs `sem_only`, `table_only`, `fixed`, `global`, zero-shot, RRF | steps 5–7 |
+| Text views vs the chart image | `zs_desc` vs `zs_clip` (CLIP on the image, as in ChartFinder) and their fusions | step 5, CLIP baseline |
 | RQ2: visually similar distractors | `group top1`: the correct chart vs its 4 look-alikes in each CRBench group (chance 20%); per-query-type results; α by type | step 7, `summary.md` / `metrics.json` |
 | RQ3: transfer to BI charts | validation MRR (ChartQA/Chart-to-Text) vs CRBench | `log.jsonl` vs step 7 |
 | RQ4: reliability-aware gate | `reliability_gate` vs `query_gate`; DePlot error rate; gold-table upper bound | below |
