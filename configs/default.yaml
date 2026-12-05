@@ -60,6 +60,11 @@ bge:
   max_length: 512
   query_instruction: "Represent this sentence for searching relevant passages: "
 
+siglip2:
+  model: google/siglip2-base-patch16-224
+  batch_size: 32
+  max_length: 64
+
 # Which table vectors the table branch uses: table (DePlot) | gold_table (ablation upper bound)
 table_field: table
 
