@@ -1,9 +1,12 @@
 # Default configuration for Query-Aware Efficient Chart Retrieval.
 # Override any value from the command line, e.g.
 #   python -m qacr.train --set model.gate=global train.epochs=5
-semantic_field: clip_image
-query_embedding_field: clip_query
-table_field: gold_table
+#semantic_field: clip_image
+#query_embedding_field: clip_query
+#table_field: gold_table
+semantic_field: desc
+query_embedding_field: query
+table_field: table
 paths:
   raw: data/raw              # downloaded datasets (not committed)
   processed: data/processed  # normalized charts.jsonl / queries.jsonl per source
@@ -70,7 +73,8 @@ clip:
 #
 # Which table vectors the table branch uses: table (DePlot) | gold_table (ablation upper bound)
 #table_field: table
-table_field: gold_table
+#table_field: gold_table
+table_field: table
 table:
   max_rows: 30        # rows kept when a table is turned into text for BGE
   keep_title: true    # keep DePlot's "TITLE | ..." line

@@ -1,0 +1,113 @@
+# Default configuration for Query-Aware Efficient Chart Retrieval.
+# Override any value from the command line, e.g.
+#   python -m qacr.train --set model.gate=global train.epochs=5
+semantic_field: clip_image
+query_embedding_field: clip_query
+table_field: gold_table
+paths:
+  raw: data/raw              # downloaded datasets (not committed)
+  processed: data/processed  # normalized charts.jsonl / queries.jsonl per source
+  cache: cache               # DePlot tables, Qwen descriptions, BGE embeddings
+  runs: runs                 # training checkpoints and logs
+  results: results           # evaluation outputs
+
+sources:
+  train: [chartqa, c2t_statista, c2t_pew]  # train + val splits come from these
+ # train: [chartqa]
+  eval: crbench                            # test only: never used for training
+
+data:
+  chartqa:
+    root: data/raw/ChartQA/ChartQA Dataset
+    use_human: false   # human-written ChartQA questions are mostly contextual
+  c2t_statista:
+    root: data/raw/Chart-to-text/statista_dataset/dataset
+  c2t_pew:
+    root: data/raw/Chart-to-text/pew_dataset/dataset
+    # Pew captions are article paragraphs whose first sentence is often not about
+    # the chart ("Why then are Democrats ... reacting so differently?"), so use titles.
+    query_field: title
+  # Chart-to-Text has summaries, not queries. Default text used as the pseudo-query
+  # (a source can override it with its own query_field): first_sentence | title | caption
+  c2t_query_field: first_sentence
+  crbench:
+    root: data/raw/CRBench   # arrow corpus + precise.json/fuzzy.json + images_sorted/ (see data/crbench.py)
+    corpus_dir: corpus       # where the 21,862 images are extracted, relative to root
+
+dedup:
+  phash_max_distance: 4     # Hamming distance on 64-bit perceptual hashes
+
+deplot:
+  model: google/deplot
+  batch_size: 64            # 16 ran ~1 chart/s on an A100 80 GB; larger batches use the GPU better
+  max_new_tokens: 512
+
+qwen:
+  model: Qwen/Qwen2.5-VL-7B-Instruct   # try Qwen/Qwen2.5-VL-3B-Instruct while developing
+  # hf: transformers in this process. server: any OpenAI-compatible endpoint (much
+  # faster): a vLLM server from Sol's shared container (scripts/sol_qwen_server.sbatch)
+  # or the free RC LLM API (server_url: https://openai.rc.asu.edu/v1, key in OPENAI_API_KEY).
+  backend: hf
+  server_url: http://127.0.0.1:8000/v1
+  server_model: null                   # model id on the server; defaults to `model`
+  api_key_env: OPENAI_API_KEY          # env var holding the key (only needed for the RC API)
+  concurrency: 16                      # parallel requests (use ~4 for the shared RC API)
+  batch_size: 8                        # hf backend only
+  max_new_tokens: 256                  # 160 cut descriptions off mid-sentence
+  max_pixels: 1003520                  # 1280 * 28 * 28
+  min_pixels: 200704                   # 256 * 28 * 28
+
+bge:
+  model: BAAI/bge-base-en-v1.5
+  batch_size: 128
+  max_length: 512
+  query_instruction: "Represent this sentence for searching relevant passages: "
+
+#nt: added this to train on CLIP
+clip:
+  model: openai/clip-vit-base-patch16
+  batch_size: 128
+#
+# Which table vectors the table branch uses: table (DePlot) | gold_table (ablation upper bound)
+#table_field: table
+table_field: gold_table
+table:
+  max_rows: 30        # rows kept when a table is turned into text for BGE
+  keep_title: true    # keep DePlot's "TITLE | ..." line
+
+model:
+  proj_dim: 512
+  hidden: 768
+  dropout: 0.1
+  # sem_only | table_only | fixed | global | query_gate | reliability_gate
+  gate: query_gate
+  gate_hidden: 128
+  calibrate: true          # learned per-branch scale/offset before fusion
+  init_temperature: 0.05
+
+train:
+  epochs: 10
+  batch_size: 256
+  lr: 5.0e-4
+  weight_decay: 0.01
+  warmup_frac: 0.05
+  aux_weight: 0.5          # weight of the per-branch losses (keeps both heads trained)
+  seed: 42
+  device: auto             # auto | cpu | cuda
+  run_name: null           # defaults to the gate name
+  source_weights:          # share of each source in every batch
+    chartqa: 1.0
+    c2t_statista: 1.0
+    c2t_pew: 1.0
+  hard_negatives:
+    enabled: true
+    start_epoch: 1         # epoch 0 uses in-batch negatives only
+    per_query: 2           # mined negatives added to the batch per query
+    rank_min: 3            # skip the very top ranks (likely unlabeled duplicates)
+    rank_max: 50
+
+eval:
+  ks: [1, 5, 10]
+  ndcg_k: 10
+  depth: 100               # ranks kept per query; MRR is truncated at this depth
+  qtype_file: data/annotations/crbench_qtypes.csv
