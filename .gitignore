@@ -20,3 +20,9 @@ venv/
 .vscode/
 .idea/
 .DS_Store
+*.zip
+*.tar.gz
+
+# archives
+*.zip
+*.tar.gz

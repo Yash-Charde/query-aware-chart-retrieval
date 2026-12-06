@@ -1,7 +1,9 @@
 # Default configuration for Query-Aware Efficient Chart Retrieval.
 # Override any value from the command line, e.g.
 #   python -m qacr.train --set model.gate=global train.epochs=5
-
+semantic_field: clip_image
+query_embedding_field: clip_query
+table_field: gold_table
 paths:
   raw: data/raw              # downloaded datasets (not committed)
   processed: data/processed  # normalized charts.jsonl / queries.jsonl per source
@@ -11,6 +13,7 @@ paths:
 
 sources:
   train: [chartqa, c2t_statista, c2t_pew]  # train + val splits come from these
+ # train: [chartqa]
   eval: crbench                            # test only: never used for training
 
 data:
@@ -60,9 +63,14 @@ bge:
   max_length: 512
   query_instruction: "Represent this sentence for searching relevant passages: "
 
+#nt: added this to train on CLIP
+clip:
+  model: openai/clip-vit-base-patch16
+  batch_size: 128
+#
 # Which table vectors the table branch uses: table (DePlot) | gold_table (ablation upper bound)
-table_field: table
-
+#table_field: table
+table_field: gold_table
 table:
   max_rows: 30        # rows kept when a table is turned into text for BGE
   keep_title: true    # keep DePlot's "TITLE | ..." line

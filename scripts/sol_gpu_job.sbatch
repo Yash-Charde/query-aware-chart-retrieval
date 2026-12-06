@@ -37,6 +37,12 @@ esac
 SKIP=()
 [ -f data/processed/excluded_charts.txt ] && SKIP=(--skip-excluded)
 
-python -m "$MOD" --source "${SOURCE:?set SOURCE}" "${EXTRA[@]}" "${SKIP[@]}" \
+#python -m "$MOD" --source "${SOURCE:?set SOURCE}" "${EXTRA[@]}" "${SKIP[@]}" \
+ # --shard "${SLURM_ARRAY_TASK_ID:-0}" --num-shards "${NUM_SHARDS:-${SLURM_ARRAY_TASK_COUNT:-1}}" \
+ # ${QACR_ARGS:-}
+
+/home/ntaneja3/.conda/envs/qacr/bin/python -m "$MOD" --source "${SOURCE:?set SOURCE}" "${EXTRA[@]}" "${SKIP[@]}" \
+
   --shard "${SLURM_ARRAY_TASK_ID:-0}" --num-shards "${NUM_SHARDS:-${SLURM_ARRAY_TASK_COUNT:-1}}" \
+
   ${QACR_ARGS:-}
