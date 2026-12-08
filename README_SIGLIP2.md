@@ -162,4 +162,3 @@ The best SigLIP2 method was frozen zero-shot query-to-chart image retrieval (`zs
 - All embeddings are L2-normalized before cosine-similarity retrieval.
 - Large datasets, Hugging Face model files, generated embeddings, checkpoints, and result caches should remain under `/scratch` and should not be committed to Git.
 
-

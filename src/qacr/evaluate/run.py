@@ -3,7 +3,8 @@
     python -m qacr.evaluate.run --checkpoints runs/*/best.pt
     python -m qacr.evaluate.run --source chartqa --split test --set table_field=gold_table  # gold-table ablation
 
-Zero-shot methods (no training): zs_desc, zs_table, zs_equal, zs_meta, bm25_meta, rrf.
+The semantic zero-shot method is named zs_<semantic_field>, for example
+zs_desc for Qwen/BGE or zs_siglip2_image for direct SigLIP2 image vectors.
 Each checkpoint is labelled by its gate (sem_only, table_only, fixed, global, query_gate, ...).
 
 Writes results/<name>/summary.md, metrics.json and per_query/<method>.jsonl.
@@ -96,6 +97,11 @@ def main():
     parser.add_argument("--name", default=None, help="results subfolder name")
     args = parser.parse_args()
     cfg = load_config(args.config, args.set)
+    semantic_field = cfg.get("semantic_field", "desc")
+    semantic_method = f"zs_{semantic_field}"
+    methods = [semantic_method if method == "zs_desc" else method
+               for method in args.methods]
+
     source = args.source or cfg.sources.eval
     device = resolve_device(cfg.train.device)
     ks, nk, depth = cfg.eval.ks, cfg.eval.ndcg_k, cfg.eval.depth
@@ -108,8 +114,8 @@ def main():
     runs = {}  # method -> (top, alphas or None, group results or None)
     has_groups = any(c for c in queries.candidates)
     tops = {}
-    for m in args.methods:
-        if m == "zs_desc":
+    for m in methods:
+        if m == semantic_method:
             fn = cosine_scorer(queries.H, store.H_sem)
         elif m == "zs_table":
             fn = cosine_scorer(queries.H, store.H_tab)
@@ -123,11 +129,11 @@ def main():
         elif m == "bm25_meta":
             fn = bm25_scorer(cfg, source, store, queries)
         elif m == "rrf":
-            for dep in ("zs_desc", "zs_table"):
+            for dep in (semantic_method, "zs_table"):
                 if dep not in tops:
-                    H = store.H_sem if dep == "zs_desc" else store.H_tab
+                    H = store.H_sem if dep == semantic_method else store.H_tab
                     tops[dep] = topk_from_scores(cosine_scorer(queries.H, H), len(queries), depth)
-            fn = rrf_from_tops([tops["zs_desc"], tops["zs_table"]], len(store))
+            fn = rrf_from_tops([tops[semantic_method], tops["zs_table"]], len(store))
         else:
             raise ValueError(f"unknown method {m}")
         tops[m] = topk_from_scores(fn, len(queries), depth)

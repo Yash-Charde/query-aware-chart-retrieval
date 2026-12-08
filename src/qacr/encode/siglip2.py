@@ -1,7 +1,7 @@
 """Encode chart images, queries, and tables with frozen SigLIP2.
 
 Outputs use the existing QACR filenames:
-- desc.npy: direct chart-image embeddings
+- siglip2_image.npy: direct chart-image embeddings
 - query.npy: query-text embeddings
 - table.npy: DePlot-table text embeddings
 """
@@ -28,7 +28,7 @@ from .bge import texts_for_field
 log = logging.getLogger(__name__)
 ImageFile.LOAD_TRUNCATED_IMAGES = True
 
-FIELDS = ["query", "desc", "table", "gold_table", "meta"]
+FIELDS = ["query", "siglip2_image", "table", "gold_table", "meta"]
 
 
 class SigLIP2Encoder:
@@ -247,7 +247,7 @@ def main():
     parser.add_argument(
         "--fields",
         nargs="+",
-        default=["query", "desc", "table", "meta"],
+        default=["query", "siglip2_image", "table", "meta"],
         choices=FIELDS,
     )
 
@@ -264,7 +264,7 @@ def main():
     )
 
     for field in args.fields:
-        if field == "desc":
+        if field == "siglip2_image":
             charts = charts_for_images(
                 cfg,
                 args.source,
