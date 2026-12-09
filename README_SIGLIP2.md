@@ -76,20 +76,22 @@ siglip2:
   fusion_weight: 0.5
 ```
 
-## Prepare the cache
+## Existing BGE description view
 
-The fusion cache must contain the existing BGE query and Qwen-description embeddings. Copy the existing cache once:
+This experiment reuses the existing BGE query vectors and BGE embeddings of Qwen-generated chart descriptions:
 
-```bash
-cd /scratch/$USER/query-aware-chart-retrieval
-source scripts/sol_env.sh
-
-export HF_HOME=/scratch/$USER/hf-cache
-export FUSION_CACHE=/scratch/$USER/siglip2-large384-fusion-cache
-
-mkdir -p "$FUSION_CACHE"
-rsync -a cache/ "$FUSION_CACHE"/
+```text
+cache/crbench/emb/query.npy
+cache/crbench/emb/query.ids.json
+cache/crbench/emb/desc.npy
+cache/crbench/emb/desc.ids.json
 ```
+
+SigLIP2 uses model-specific filenames in the same cache directory, so it does not overwrite these BGE vectors.
+
+### Optional cache override for shared Sol installations
+
+The default commands use the repository `cache/` directory. If it points to another user's read-only scratch space, use the optional override `--set paths.cache=/scratch/$USER/siglip2-fusion-cache`. This override is not required for a normal repository clone.
 
 ## Generate SigLIP2 embeddings
 
@@ -101,7 +103,6 @@ python -m qacr.encode.siglip2 \
   --fields query siglip2_image \
   --skip-excluded \
   --set \
-  paths.cache="$FUSION_CACHE" \
   siglip2.model=google/siglip2-large-patch16-384 \
   siglip2.name=siglip2l \
   siglip2.batch_size=8
@@ -117,19 +118,19 @@ sbatch scripts/sol_siglip2_job.sbatch
 Expected named outputs:
 
 ```text
-$FUSION_CACHE/crbench/emb/siglip2l_query.npy
-$FUSION_CACHE/crbench/emb/siglip2l_query.ids.json
-$FUSION_CACHE/crbench/emb/siglip2l_image.npy
-$FUSION_CACHE/crbench/emb/siglip2l_image.ids.json
+cache/crbench/emb/siglip2l_query.npy
+cache/crbench/emb/siglip2l_query.ids.json
+cache/crbench/emb/siglip2l_image.npy
+cache/crbench/emb/siglip2l_image.ids.json
 ```
 
 The existing BGE vectors remain:
 
 ```text
-$FUSION_CACHE/crbench/emb/query.npy
-$FUSION_CACHE/crbench/emb/query.ids.json
-$FUSION_CACHE/crbench/emb/desc.npy
-$FUSION_CACHE/crbench/emb/desc.ids.json
+cache/crbench/emb/query.npy
+cache/crbench/emb/query.ids.json
+cache/crbench/emb/desc.npy
+cache/crbench/emb/desc.ids.json
 ```
 
 ## CRBench evaluation
@@ -138,11 +139,7 @@ $FUSION_CACHE/crbench/emb/desc.ids.json
 python -m qacr.evaluate.run \
   --source crbench \
   --methods zs_desc zs_siglip2l zs_siglip2l_desc \
-  --name siglip2_large384_desc_fusion \
-  --set \
-  paths.cache="$FUSION_CACHE" \
-  siglip2.name=siglip2l \
-  siglip2.fusion_weight=0.5
+  --name siglip2_large384_desc_fusion
 ```
 
 Evaluation uses all 326 CRBench queries and 21,862 candidate charts.

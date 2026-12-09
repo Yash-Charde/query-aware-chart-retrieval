@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import math
 import random
 import time
@@ -27,8 +28,8 @@ def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--triplets",
-        default=(
-            "/scratch/pnola130/chart_data_retrieval_v3/triplets/"
+        default=os.path.expandvars(
+            "/scratch/$USER/chart_data_retrieval_v3/triplets/"
             "v3_siglip2_triplets.parquet"
         ),
     )

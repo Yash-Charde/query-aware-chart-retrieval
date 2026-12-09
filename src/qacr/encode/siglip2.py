@@ -1,9 +1,12 @@
-"""Encode chart images, queries, and tables with frozen SigLIP2.
+"""Encode chart images and queries with a frozen SigLIP2 model.
 
-Outputs use the existing QACR filenames:
-- siglip2_image.npy: direct chart-image embeddings
-- query.npy: query-text embeddings
-- table.npy: DePlot-table text embeddings
+Embedding filenames are prefixed by ``cfg.siglip2.name``:
+
+- ``<name>_query.npy`` and ``<name>_query.ids.json``
+- ``<name>_image.npy`` and ``<name>_image.ids.json``
+
+Optional text fields use the same ``<name>_<field>`` naming convention, so
+SigLIP2 outputs do not overwrite the existing BGE query or description vectors.
 """
 
 from __future__ import annotations

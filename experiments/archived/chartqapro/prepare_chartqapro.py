@@ -16,6 +16,7 @@ import hashlib
 import io
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -36,12 +37,12 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--output-root",
-        default="/scratch/pnola130/chartqapro",
+        default=os.path.expandvars("/scratch/$USER/chartqapro"),
         help="Root for extracted images, processed JSONL, and audit files",
     )
     parser.add_argument(
         "--hf-cache",
-        default="/scratch/pnola130/hf-cache",
+        default=os.path.expandvars("/scratch/$USER/hf_cache"),
         help="Hugging Face download cache",
     )
     parser.add_argument(

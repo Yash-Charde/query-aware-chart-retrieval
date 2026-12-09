@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -13,7 +14,7 @@ def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--root",
-        default="/scratch/pnola130/chart_data_retrieval_v3",
+        default=os.path.expandvars("/scratch/$USER/chart_data_retrieval_v3"),
     )
     return parser.parse_args()
 
