@@ -9,6 +9,13 @@ Image-text baselines (need `python -m qacr.encode.clip` first; skipped otherwise
     zs_clip        query text vs chart image with CLIP (like CLIP-based retrievers such as ChartFinder)
     zs_clip_desc   CLIP image score + description score, each z-scored per query, weight clip.fusion_weight
     rrf_clip_desc  reciprocal rank fusion of zs_clip and zs_desc
+Combinations (no training, fixed equal weights, nothing tuned on the test set):
+    fuse_desc_meta       description + title/axis views, each z-scored per query, averaged
+                         (any views joined by "_": desc, table, meta, clip, e.g. fuse_desc_meta_clip)
+    --gates runs/<name>/gate.pt   query-aware fusion of description + image view (qacr.fusion_gate);
+                         reported as <name> with its mean alpha; rerank_<name> reranks it
+    rerank_<method>      cross-encoder (rerank.model) re-orders the top rerank.top_k charts of <method>,
+                         reading each chart's title/axis text + description; e.g. rerank_zs_desc
 Each checkpoint is labelled by its gate (sem_only, table_only, fixed, global, query_gate, ...).
 
 Writes results/<name>/summary.md, metrics.json and per_query/<method>.jsonl.
@@ -135,6 +142,9 @@ def main():
                         help=f"zero-shot methods from {ZERO_SHOT} plus zs_clip, zs_clip_desc, rrf_clip_desc "
                              "(default: all of them; CLIP ones are skipped if not encoded)")
     parser.add_argument("--checkpoints", nargs="*", default=[])
+    parser.add_argument("--gates", nargs="*", default=[],
+                        help="query-aware fusion gates (runs/<name>/gate.pt from qacr.fusion_gate); "
+                             "each becomes a method named after its folder, usable as rerank_<name> too")
     parser.add_argument("--name", default=None, help="results subfolder name")
     args = parser.parse_args()
     cfg = load_config(args.config, args.set)
@@ -148,8 +158,12 @@ def main():
     qtypes = load_qtypes(cfg.eval.qtype_file)
 
     clip_cfg = cfg.get("clip") or {}
-    methods = args.methods if args.methods is not None else ZERO_SHOT + image_methods(clip_cfg.get("name", "clip"))
+    rr_cfg = cfg.get("rerank") or {}
+    methods = list(args.methods) if args.methods is not None else ZERO_SHOT + image_methods(clip_cfg.get("name", "clip"))
     image_vecs = {}  # clip.name -> (Hq, Hc) or None
+    has_groups = any(c for c in queries.candidates)
+    tops, fns = {}, {}
+    runs = {}  # method -> (top, alphas or None, group results or None)
 
     def image_pair(name):
         if name not in image_vecs:
@@ -161,51 +175,101 @@ def main():
             tops[m] = topk_from_scores(fn, len(queries), depth)
         return tops[m]
 
-    runs = {}  # method -> (top, alphas or None, group results or None)
-    has_groups = any(c for c in queries.candidates)
-    tops = {}
-    for m in methods:
+    def view_scorer(v):
+        """Single-view zero-shot scorer: desc, table, meta or an image tag such as clip; None if missing."""
+        if v == "desc":
+            return cosine_scorer(queries.H, store.H_sem)
+        if v == "table":
+            return cosine_scorer(queries.H, store.H_tab)
+        if v == "meta":
+            return cosine_scorer(queries.H, store.H_meta) if np.abs(store.H_meta).sum() else None
+        pair = image_pair(v)
+        return cosine_scorer(*pair) if pair is not None else None
+
+    def scorer(m):
+        """Score function for a zero-shot method name, or None if its inputs are missing."""
+        if m in fns:
+            return fns[m]
+        fn = None
         im = IMAGE_METHOD.match(m)
-        if im and im.group(2) not in TEXT_VIEWS:
+        if m.startswith("fuse_"):
+            views = m[len("fuse_"):].split("_")
+            parts = [view_scorer(v) for v in views]
+            if all(p is not None for p in parts):
+                fn = zscore_fusion(parts, [1.0 / len(parts)] * len(parts))
+            else:
+                log.warning("%s: some views are missing for %s; skipping", m, source)
+        elif im and im.group(2) not in TEXT_VIEWS:
             kind, name, with_desc = im.group(1), im.group(2), bool(im.group(3))
-            pair = image_pair(name)
-            if pair is None:
+            img_fn = view_scorer(name)
+            if img_fn is None:
                 log.warning("no %s vectors for %s (run qacr.encode.clip --source %s); skipping %s",
                             name, source, source, m)
-                continue
-            img_fn = cosine_scorer(*pair)
-            desc_fn = cosine_scorer(queries.H, store.H_sem)
-            if kind == "zs" and not with_desc:
+            elif kind == "zs" and not with_desc:
                 fn = img_fn
             elif kind == "zs":
                 w = float(clip_cfg.get("fusion_weight", 0.5))
-                fn = zscore_fusion([img_fn, desc_fn], [w, 1 - w])
+                fn = zscore_fusion([img_fn, view_scorer("desc")], [w, 1 - w])
             elif with_desc:
-                fn = rrf_from_tops([top_of(f"zs_{name}", img_fn), top_of("zs_desc", desc_fn)], len(store))
+                fn = rrf_from_tops([top_of(f"zs_{name}", img_fn), top_of("zs_desc", view_scorer("desc"))],
+                                   len(store))
             else:
                 raise ValueError(f"unknown method {m}; did you mean rrf_{name}_desc?")
-        elif m == "zs_desc":
-            fn = cosine_scorer(queries.H, store.H_sem)
-        elif m == "zs_table":
-            fn = cosine_scorer(queries.H, store.H_tab)
+        elif m in ("zs_desc", "zs_table", "zs_meta"):
+            fn = view_scorer(m[3:])
+            if fn is None:
+                log.warning("no metadata vectors for %s; skipping %s", source, m)
         elif m == "zs_equal":
             fn = mixed_cosine_scorer(queries.H, store.H_sem, store.H_tab, 0.5)
-        elif m == "zs_meta":
-            if not np.abs(store.H_meta).sum():
-                log.warning("no metadata vectors for %s; skipping zs_meta", source)
-                continue
-            fn = cosine_scorer(queries.H, store.H_meta)
         elif m == "bm25_meta":
             fn = bm25_scorer(cfg, source, store, queries)
         elif m == "rrf":
-            for dep in ("zs_desc", "zs_table"):
-                if dep not in tops:
-                    H = store.H_sem if dep == "zs_desc" else store.H_tab
-                    tops[dep] = topk_from_scores(cosine_scorer(queries.H, H), len(queries), depth)
-            fn = rrf_from_tops([tops["zs_desc"], tops["zs_table"]], len(store))
+            fn = rrf_from_tops([top_of("zs_desc", view_scorer("desc")), top_of("zs_table", view_scorer("table"))],
+                               len(store))
         else:
             raise ValueError(f"unknown method {m}")
-        runs[m] = (top_of(m, fn), None, group_eval(fn, queries) if has_groups else None)
+        fns[m] = fn
+        return fn
+
+    gate_alpha = {}  # fusion gate label -> alpha function
+    for path in args.gates:
+        from ..fusion_gate import gate_scorer, load_gate
+        gate, gck = load_gate(path, device)
+        pair = image_pair(gck["image"])
+        label = Path(path).parent.name
+        if pair is None:
+            log.warning("no %s vectors for %s; skipping gate %s", gck["image"], source, label)
+            continue
+        fns[label], gate_alpha[label] = gate_scorer(gate, queries.H, store.H_sem, pair[0], pair[1], device)
+        if label not in methods:
+            methods.insert(0, label)
+
+    cross, chart_docs = None, None
+    for m in methods:
+        if m.startswith("rerank_"):
+            base = m[len("rerank_"):]
+            base_fn = scorer(base)
+            if base_fn is None:
+                continue
+            if cross is None:
+                from .rerank import CrossEncoder, chart_texts
+                cross = CrossEncoder(rr_cfg.get("model", "BAAI/bge-reranker-v2-m3"), cfg.train.device,
+                                     int(rr_cfg.get("max_length", 512)), int(rr_cfg.get("batch_size", 32)))
+                chart_docs = chart_texts(cfg, source, store.ids, tuple(rr_cfg.get("doc_fields", ["meta", "desc"])))
+            from .rerank import pair_score_fn, rerank
+            top, pair_scores = rerank(cross, queries.texts, chart_docs, top_of(base, base_fn),
+                                      int(rr_cfg.get("top_k", 100)), queries.candidates)
+            groups = group_eval(pair_score_fn(pair_scores, len(store)), queries) if has_groups else None
+            runs[m] = (top, None, groups)
+            continue
+        fn = scorer(m)
+        if fn is None:
+            continue
+        alphas = None
+        if m in gate_alpha:
+            alphas = np.concatenate([gate_alpha[m](s, min(s + 256, len(queries)))
+                                     for s in range(0, len(queries), 256)])
+        runs[m] = (top_of(m, fn), alphas, group_eval(fn, queries) if has_groups else None)
 
     if args.checkpoints:
         from ..train import load_model

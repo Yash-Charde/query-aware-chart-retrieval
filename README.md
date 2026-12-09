@@ -39,7 +39,9 @@ src/qacr/
   data/                    loaders → data/processed/<source>/{charts,queries}.jsonl, CRBench-overlap check
   preprocess/              DePlot and Qwen passes (resumable, shardable), table parsing, reliability features
   encode/bge.py            frozen BGE → cache/<source>/emb/*.npy
-  encode/clip.py           frozen CLIP on chart images + queries (image-text comparison baseline)
+  encode/clip.py           CLIP/Long-CLIP/SigLIP on chart images + queries (direct resize, as ChartFinder)
+  finetune_clip.py         fine-tune Long-CLIP-L (ChartFinder's model) on our charts; hard negatives on/off
+  fusion_gate.py           query-aware alpha between the description view and the (fine-tuned) image view
   model/                   projection heads, six gate modes, contrastive loss
   train.py                 training loop, hard-negative mining, best-MRR checkpoint
   index.py                 FAISS index build + live search
@@ -133,6 +135,26 @@ python -m qacr.evaluate.run --methods zs_desc zs_clip zs_clip_desc rrf_clip_desc
 | `rrf_clip_desc` | Reciprocal rank fusion of `zs_clip` and `zs_desc` |
 
 CLIP reads at most 77 tokens of a query; the encoder logs how many queries were truncated. Other CLIP-style models work the same way, for example `--set clip.model=openai/clip-vit-large-patch14-336 clip.name=clip336` (then the methods are `zs_clip336`, ...), or SigLIP with `clip.model=google/siglip-so400m-patch14-384 clip.name=siglip`. The CLIP methods are also part of the default `qacr.evaluate.run` list once the vectors exist.
+
+#### Upgrades to description retrieval: view fusion and reranking
+
+Two training-free upgrades that build on our text views, with fixed settings (nothing tuned on CRBench):
+
+```bash
+python -m qacr.evaluate.run --name crbench_rerank --methods zs_desc fuse_desc_meta rerank_zs_desc rerank_fuse_desc_meta
+```
+
+| Method | What it does |
+|---|---|
+| `fuse_desc_meta` | Averages the description and title/axis scores after z-scoring each per query (any views joined by `_`: `desc`, `table`, `meta`, `clip`) |
+| `rerank_zs_desc` | A cross-encoder (`BAAI/bge-reranker-v2-m3`) reads the query with each of the top 100 charts' title/axis text and description, and re-orders them |
+| `rerank_fuse_desc_meta` | The same reranking on top of `fuse_desc_meta` |
+
+Settings live under `rerank:` in `configs/default.yaml` (`top_k`, `doc_fields`, `model`).
+
+#### Fine-tuning ChartFinder's model and query-aware fusion
+
+See [docs/FINETUNE.md](docs/FINETUNE.md): fine-tune Long-CLIP-L with and without hard negatives (`finetune.hard_negatives.enabled`), then learn a per-query α between it and the description view (`python -m qacr.fusion_gate`), and evaluate with `--gates`.
 
 ### 6. Train the main model and every gate baseline
 

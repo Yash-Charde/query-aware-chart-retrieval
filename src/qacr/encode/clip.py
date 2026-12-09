@@ -9,10 +9,15 @@ where <name> is clip.name ("clip" by default). Evaluate with
 `python -m qacr.evaluate.run --methods zs_clip zs_clip_desc rrf_clip_desc`
 (replace "clip" by the name you chose).
 
-This is a comparison baseline, not part of our method: it matches the query directly against
-the chart image, the way ChartFinder (a CLIP-based retriever) does, instead of against the
-Qwen description and DePlot table. CLIP's text side reads at most 77 tokens; longer queries
-are truncated, and the number of truncated queries is logged.
+It matches the query directly against the chart image, the way ChartFinder (a fine-tuned
+Long-CLIP) does, instead of against the Qwen description and DePlot table. clip.model can be any
+CLIP/SigLIP checkpoint, including Long-CLIP (zer0int/LongCLIP-L-Diffusers, 248 text tokens) and a
+model fine-tuned with `python -m qacr.finetune_clip` (runs/<run_name>/best). The text side reads at
+most the model's token limit (77 for CLIP); longer queries are truncated and counted in the log.
+
+Images: clip.resize=direct (default) resizes the whole chart to the model's input size, as
+ChartFinder does, so titles and axis labels are never cropped; clip.resize=crop uses the model's
+own resize + center crop.
 """
 from __future__ import annotations
 
@@ -29,30 +34,78 @@ log = logging.getLogger(__name__)
 FIELDS = ["query", "image"]
 
 
-class CLIPEncoder:
-    """Frozen dual encoder (CLIP or SigLIP from Hugging Face); returns L2-normalized vectors."""
+class ImageTransform:
+    """PIL image -> normalized float array (3, H, W), matching the model's processor.
 
-    def __init__(self, model_name: str, device: str = "auto"):
+    direct: resize the whole image to H x W (no crop). crop: the processor's own pipeline.
+    """
+
+    def __init__(self, processor, resize: str = "direct"):
+        ip = getattr(processor, "image_processor", processor)
+        self.ip, self.resize = ip, resize
+        size = getattr(ip, "crop_size", None) if getattr(ip, "do_center_crop", False) else None
+        size = size or getattr(ip, "size", None) or {"height": 224, "width": 224}
+        if "height" in size:
+            self.hw = (int(size["height"]), int(size["width"]))
+        else:
+            edge = int(size.get("shortest_edge", 224))
+            self.hw = (edge, edge)
+        self.mean = np.asarray(getattr(ip, "image_mean", [0.5, 0.5, 0.5]), np.float32)[:, None, None]
+        self.std = np.asarray(getattr(ip, "image_std", [0.5, 0.5, 0.5]), np.float32)[:, None, None]
+        if resize not in ("direct", "crop"):
+            raise ValueError(f"clip.resize must be direct or crop, not {resize}")
+
+    def __call__(self, image) -> np.ndarray:
+        from PIL import Image
+
+        image = image.convert("RGB")
+        if self.resize == "crop":
+            return self.ip(images=image, return_tensors="np")["pixel_values"][0].astype(np.float32)
+        h, w = self.hw
+        arr = np.asarray(image.resize((w, h), Image.BICUBIC), np.float32).transpose(2, 0, 1) / 255.0
+        return (arr - self.mean) / self.std
+
+    def batch(self, images) -> np.ndarray:
+        return np.stack([self(im) for im in images])
+
+
+def load_dual_encoder(model_name: str, dtype=None):
+    """(model, processor, text token limit) for any CLIP/SigLIP-style checkpoint, Long-CLIP included."""
+    from transformers import AutoModel, AutoProcessor
+
+    processor = AutoProcessor.from_pretrained(model_name)
+    kwargs = {"torch_dtype": dtype} if dtype is not None else {}
+    model = AutoModel.from_pretrained(model_name, **kwargs)
+    tc = getattr(model.config, "text_config", None)
+    limit = int(getattr(tc, "max_position_embeddings", 0) or processor.tokenizer.model_max_length or 77)
+    return model, processor, limit
+
+
+def features(torch, out):
+    """transformers 4.x returns projected features as a tensor; 5.x wraps them (pooler_output)."""
+    return out if isinstance(out, torch.Tensor) else out.pooler_output
+
+
+class CLIPEncoder:
+    """Frozen dual encoder (CLIP, Long-CLIP or SigLIP from Hugging Face); returns L2-normalized vectors."""
+
+    def __init__(self, model_name: str, device: str = "auto", resize: str = "direct"):
         import torch
-        from transformers import AutoModel, AutoProcessor
 
         self.torch = torch
         self.device = resolve_device(device)
         dtype = torch.float16 if self.device == "cuda" else torch.float32
         self.dtype = dtype
-        self.processor = AutoProcessor.from_pretrained(model_name)
-        self.model = AutoModel.from_pretrained(model_name, torch_dtype=dtype).to(self.device).eval()
-        tok = self.processor.tokenizer
+        model, self.processor, self.max_length = load_dual_encoder(model_name, dtype)
+        self.model = model.to(self.device).eval()
+        self.transform = ImageTransform(self.processor, resize)
         # SigLIP was trained with max-length padding; CLIP with ordinary padding.
         self.pad = "max_length" if "siglip" in model_name.lower() else True
-        limit = getattr(self.model.config, "text_config", None)
-        self.max_length = int(getattr(limit, "max_position_embeddings", 0) or tok.model_max_length or 77)
 
     def _norm(self, x):
         # transformers 4.x returns the projected features as a tensor; 5.x wraps them in an
         # output object whose pooler_output holds the same projected features.
-        if not isinstance(x, self.torch.Tensor):
-            x = x.pooler_output
+        x = features(self.torch, x)
         return self.torch.nn.functional.normalize(x.float(), dim=-1).cpu().numpy()
 
     def count_truncated(self, texts: list[str]) -> int:
@@ -69,8 +122,7 @@ class CLIPEncoder:
         return np.concatenate(out) if out else np.zeros((0, 1), np.float32)
 
     def encode_images(self, images: list, show_progress: bool = False) -> np.ndarray:
-        inputs = self.processor(images=images, return_tensors="pt")
-        pixels = inputs["pixel_values"].to(self.device, self.dtype)
+        pixels = self.torch.as_tensor(self.transform.batch(images)).to(self.device, self.dtype)
         with self.torch.inference_mode():
             return self._norm(self.model.get_image_features(pixel_values=pixels))
 
@@ -84,8 +136,9 @@ def main():
     args = parser.parse_args()
     cfg = load_config(args.config, args.set)
     cc = cfg.clip
-    encoder = CLIPEncoder(cc.model, cfg.train.device)
-    log.info("%s: text side reads at most %d tokens", cc.model, encoder.max_length)
+    encoder = CLIPEncoder(cc.model, cfg.train.device, cc.get("resize", "direct"))
+    log.info("%s: text side reads at most %d tokens; images: %s resize %s", cc.model, encoder.max_length,
+             encoder.transform.resize, encoder.transform.hw)
 
     if "query" in args.fields:
         qs = load_queries(cfg, args.source)[: args.limit]

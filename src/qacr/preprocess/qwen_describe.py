@@ -31,6 +31,14 @@ PROMPTS = {
         "and any other important change or pattern. Only report values you can read from the "
         "chart; do not guess. Do not use bullet points or markdown."
     ),
+    # ChartFinder-style insights for fine-tuning (visual, statistical, task); one per line.
+    "insight": (
+        "Write three short insights about this chart, one per line, each 15 to 40 words. "
+        "Line 1 (visual): what the chart shows and how it looks. Line 2 (statistics): the key "
+        "trend, comparison or extreme value you can read from it. Line 3 (task): what a person "
+        "could use this chart for or which question it answers. Only report values you can read "
+        "from the chart. No labels, numbering, bullet points or markdown."
+    ),
     # Text-only transcription for the metadata baseline (no interpretation).
     "metadata": (
         "Transcribe only the text printed on this chart: the title, subtitle, axis labels, "

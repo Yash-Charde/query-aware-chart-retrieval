@@ -107,7 +107,7 @@ def test_clip_encoder_matches_full_model(tiny_clip):
     from PIL import Image
     from qacr.encode.clip import CLIPEncoder
 
-    enc = CLIPEncoder(tiny_clip, "cpu")
+    enc = CLIPEncoder(tiny_clip, "cpu", resize="crop")   # same pipeline as the processor, to compare exactly
     texts = ["a bar chart of sales", "a line chart " * 60]
     imgs = [Image.new("RGB", (60, 40), "white"), Image.new("RGB", (20, 90), "red")]
     t, v = enc.encode_texts(texts, show_progress=False), enc.encode_images(imgs)
