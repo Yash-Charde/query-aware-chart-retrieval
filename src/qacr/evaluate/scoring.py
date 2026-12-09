@@ -54,3 +54,19 @@ def rrf_from_tops(tops: list[np.ndarray], n_charts: int, k: int = 60):
                 out[row, ranking] += 1.0 / (k + np.arange(1, len(ranking) + 1))
         return torch.as_tensor(out)
     return score_fn
+
+
+def zscore_fusion(score_fns, weights):
+    """Weighted sum of several methods' scores after z-scoring each query's row.
+
+    Different encoders score on different scales (CLIP cosines sit around 0.2-0.3, BGE
+    around 0.6-0.8), so each row is standardized before mixing. No tuning on the test set.
+    """
+    def score_fn(s, e):
+        out = None
+        for fn, w in zip(score_fns, weights):
+            S = torch.as_tensor(fn(s, e)).float()
+            S = (S - S.mean(dim=1, keepdim=True)) / (S.std(dim=1, keepdim=True) + 1e-6)
+            out = w * S if out is None else out + w * S
+        return out
+    return score_fn
