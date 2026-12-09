@@ -256,6 +256,7 @@ def main():
 
     args = parser.parse_args()
     cfg = load_config(args.config, args.set)
+    output_name = cfg.siglip2.get("name", "siglip2")
 
     encoder = SigLIP2Encoder(
         cfg.siglip2.model,
@@ -315,10 +316,16 @@ def main():
             )
             continue
 
+        output_field = (
+            f"{output_name}_image"
+            if field == "siglip2_image"
+            else f"{output_name}_{field}"
+        )
+
         save_embeddings(
             cfg,
             args.source,
-            field,
+            output_field,
             ids,
             embeddings,
         )
@@ -326,7 +333,7 @@ def main():
         log.info(
             "%s/%s: saved %s",
             args.source,
-            field,
+            output_field,
             embeddings.shape,
         )
 
