@@ -5,7 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "qacr"
 version = "0.1.0"
-description = "Query-Aware Efficient Chart Retrieval (CSE 576, ASU)"
+description = "Query-Aware Chart Retrieval (CSE 576, ASU)"
+license = {text = "MIT"}
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=2.0",
@@ -22,6 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 models = ["transformers>=4.49", "accelerate", "huggingface_hub", "sentencepiece"]
+render = ["matplotlib"]
 dev = ["pytest"]
 
 [tool.setuptools.packages.find]

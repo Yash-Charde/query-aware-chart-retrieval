@@ -2,6 +2,7 @@
 
     python -m qacr.evaluate.significance results/crbench/per_query/query_gate.jsonl \
         results/crbench/per_query/global.jsonl --metric ndcg@10
+    python -m qacr.evaluate.significance A.jsonl B.jsonl --metric ndcg@10 --kind fuzzy   # one query kind
 """
 from __future__ import annotations
 
@@ -28,9 +29,11 @@ def main():
     p.add_argument("b")
     p.add_argument("--metric", default="ndcg@10")
     p.add_argument("--n", type=int, default=10000)
+    p.add_argument("--kind", default=None, help="only queries of this kind (CRBench: precise | fuzzy)")
     args = p.parse_args()
-    ra = {r["query_id"]: r[args.metric] for r in read_jsonl(args.a)}
-    rb = {r["query_id"]: r[args.metric] for r in read_jsonl(args.b)}
+    keep = (lambda r: True) if args.kind is None else (lambda r: r.get("kind") == args.kind)
+    ra = {r["query_id"]: r[args.metric] for r in read_jsonl(args.a) if keep(r)}
+    rb = {r["query_id"]: r[args.metric] for r in read_jsonl(args.b) if keep(r)}
     common = sorted(set(ra) & set(rb))
     res = paired_bootstrap(np.array([ra[q] for q in common]), np.array([rb[q] for q in common]), args.n)
     print(f"{args.metric} on {len(common)} queries: A - B = {res['mean_diff']:.4f}, "

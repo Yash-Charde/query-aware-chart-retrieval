@@ -1,34 +1,49 @@
-# Query-Aware Efficient Chart Retrieval
+# Query-Aware Chart Retrieval
 
-CSE 576 project (Arizona State University): Harshvardhan Solanki, Parneet Kaur, Nandika Taneja, Yash Ravindra Charde.
+CSE 576 course project (Arizona State University, Fall 2026): Harshvardhan Solanki, Parneet Kaur, Nandika Taneja, Yash Ravindra Charde.
 
-Given a natural-language question, retrieve the chart that answers it from a large collection. Every chart is seen through two views: a **semantic description** written by Qwen2.5-VL-7B and a **data table** extracted by DePlot. Both, and the query, are encoded with frozen BGE-base-en-v1.5 and small trained projection heads. A **gate** learns, from the query alone, how much to trust each view:
+Given a natural-language question, retrieve the chart that answers it from a large collection. Every chart is read once, offline, into several views:
 
-```
-S(q, c) = α(q) · cos(z_q, z_sem) + (1 − α(q)) · cos(z_q, z_table)
-```
+- a **description** written by Qwen2.5-VL-7B (chart type, axes, trend, extremes);
+- a **data table** extracted by DePlot, plus the title and axis text;
+- an **image embedding** from a CLIP-style model (Long-CLIP-L, the model behind the published ChartFinder system, frozen or fine-tuned here; SigLIP 2 also supported).
 
-We expect α to lean on the table for precise questions ("revenue in 2022?") and on the description for broad ones ("a slow recovery"). Evaluation is on CRBench (21,862 charts, 326 queries).
+A query is matched against each view, the view scores are combined (fixed weights, or a learned per-query weight α(q)), and an optional cross-encoder reranks the top 100. Everything is evaluated on all 21,862 charts and 326 queries of [CRBench](https://huggingface.co/datasets/lutaoyan/CRBench), which is never used for training.
 
 ```mermaid
 flowchart LR
   subgraph offline["Offline, once per chart"]
-    img[Chart image] --> deplot[DePlot] --> tab[Table text] --> bge1[BGE]
-    img --> qwen[Qwen2.5-VL] --> desc[Description] --> bge2[BGE]
-    bge1 --> ht[table head] --> zt[z_table]
-    bge2 --> hs[semantic head] --> zs[z_sem]
-    zs --> idx[(FAISS index<br/>z_sem ; z_table)]
-    zt --> idx
+    img[Chart image] --> qwen[Qwen2.5-VL] --> desc[Description] --> bge1[BGE]
+    img --> deplot[DePlot] --> tab[Table / title / axes] --> bge2[BGE]
+    img --> clip[Long-CLIP-L or SigLIP 2] --> zi[image vector]
   end
   subgraph online["Online, per question"]
-    q[Question] --> bge3[BGE] --> qh[query head] --> zq[z_q]
-    bge3 --> gate[gate] --> a["α, 1 − α"]
-    zq --> qv["α·z_q ; (1−α)·z_q"]
-    a --> qv
-    qv --> search[inner-product search]
-    idx --> search --> top[Top-K charts]
+    q[Question] --> qt[BGE + CLIP text encoders] --> s[view scores]
+    bge1 --> s
+    bge2 --> s
+    zi --> s
+    s --> gate["fixed or per-query weight α(q)"] --> rr[cross-encoder rerank, top 100] --> top[Top-K charts]
   end
 ```
+
+## Main results (CRBench, all 326 queries over 21,862 charts)
+
+| Method | R@1 | R@10 | MRR | nDCG@10 | Group top-1 |
+|---|---|---|---|---|---|
+| ChartFinder, published (fine-tuned Long-CLIP-L)¹ | 45.1 | 82.5 | 58.9 | 64.7 | – |
+| Description match, untrained (`zs_desc`) | 50.6 | 87.4 | 64.0 | 69.3 | 84.7 |
+| Long-CLIP-L image, frozen (`zs_lc`) | 41.1 | 78.8 | 54.8 | 60.0 | 79.1 |
+| Long-CLIP-L fine-tuned, in-batch negatives (`zs_lcftnohn`) | 42.9 | 82.8 | 57.9 | 63.5 | 79.8 |
+| Long-CLIP-L fine-tuned, + hard negatives (`zs_lcft`) | 43.9 | 82.5 | 57.6 | 63.2 | 79.1 |
+| SigLIP 2-Large/384 image² | 50.0 | 87.4 | 62.4 | 67.9 | 82.2 |
+| Description + fine-tuned Long-CLIP-L, 50/50 (`zs_lcftnohn_desc`) | 54.0 | 94.5 | 68.8 | 74.9 | 88.0 |
+| Description + SigLIP 2-Large/384, 50/50² | 60.1 | 96.0 | 73.0 | 78.5 | 86.2 |
+| Description + fine-tuned Long-CLIP-L, learned per-query α (`fusion_lcft_query`) | 50.9 | 89.3 | 65.6 | 71.0 | 85.3 |
+| **Description + cross-encoder rerank (`rerank_zs_desc`)** | **69.0** | **98.2** | **81.3** | **85.4** | **93.6** |
+
+Values in %. Group top-1 = how often the target ranks above its 4 look-alike charts (chance 20%). ¹Computed from the precise (195 queries) and fuzzy (131) scores in [Wu et al., 2025](https://arxiv.org/abs/2505.10043); their MRR is cut at rank 10, ours at 100. ²Run by a team member with the same evaluation; reproduce with `--set clip.model=google/siglip2-large-patch16-384 clip.name=siglip2l` in step 5b below.
+
+Paired bootstrap tests (10,000 resamples, nDCG@10): reranking vs description +16.2 [12.8, 19.7]; description + fine-tuned Long-CLIP-L vs description +5.6 [2.9, 8.5]; fine-tuned vs frozen Long-CLIP-L +3.2 to +3.5 (both significant); hard negatives vs in-batch only −0.3 [−1.7, 1.0] (no difference); learned per-query α vs one global α −1.4 [−2.6, −0.3].
 
 ## Repository layout
 
@@ -55,11 +70,14 @@ docs/SOL.md                step-by-step guide for ASU's Sol cluster
 
 ## Setup
 
+**Dependencies:** Python ≥ 3.10, PyTorch, Hugging Face `transformers` (≥ 4.49), `accelerate`, `huggingface_hub`, `faiss-cpu`, `numpy`, `pandas`, `pyarrow`, `pillow`, `imagehash`, `rank-bm25`, `pyyaml`, `tqdm` (full list in `pyproject.toml`). Running Qwen2.5-VL at scale uses a vLLM server (on ASU Sol: RC's shared vLLM container, see `docs/SOL.md`). A GPU is needed for preprocessing, encoding, fine-tuning and reranking; training the small heads and evaluation run on a laptop.
+
+
 ```bash
 conda create -n qacr python=3.11 -y && conda activate qacr
 pip install torch                        # pick the build for your machine from pytorch.org
 pip install -e ".[models,dev]"
-make test                                # 26 tests should pass
+make test                                # 44 tests should pass
 ```
 
 ## Running the pipeline
@@ -119,7 +137,7 @@ python -m qacr.evaluate.run                                   # zs_desc, zs_tabl
 python -m qacr.evaluate.deplot_quality --source chartqa --split val
 ```
 
-#### Image-text baseline with CLIP
+#### 5b. Image view: CLIP, Long-CLIP or SigLIP 2
 
 ChartFinder, the published CRBench baseline, is CLIP-based: it matches the question against the chart image itself. To test that idea on our own setup, encode the CRBench images and queries with frozen CLIP ViT-L/14 and evaluate three extra methods:
 
@@ -188,7 +206,7 @@ python -m qacr.index search --checkpoint runs/query_gate/best.pt --query "Honda 
 
 Gold-table upper bound (how much DePlot's mistakes cost): `python -m qacr.encode.bge --source chartqa --fields gold_table`, then evaluate on ChartQA test with `--source chartqa --split test --set table_field=gold_table` and compare with the same command without the override.
 
-## Design decisions worth stating in the report
+## Design decisions
 
 1. **CRBench is used only for testing.** Section 3.1 of the proposal lists it in the training corpus, but training on it would leak the test set. Checkpoints are selected on the ChartQA and Chart-to-Text validation splits.
 2. **Overlap is removed.** CRBench reuses Statista and Pew charts, which also appear in ChartQA and Chart-to-Text. `qacr.data.dedup` drops near-identical images (perceptual hash) and identical titles from training.
@@ -197,6 +215,57 @@ Gold-table upper bound (how much DePlot's mistakes cost): `python -m qacr.encode
 5. **Single-index search.** For query-only gates, `[α·a₁·z_q ; (1−α)·a₂·z_q] · [z_sem ; z_table]` reproduces the fused score up to a per-query constant, so one FAISS search gives the exact ranking (checked in `tests/test_model.py`). The reliability gate depends on the chart, so it is scored by brute force; at ~22k charts that is still fast.
 6. **Chart-to-Text pseudo-queries.** Statista uses the first caption sentence. Pew captions are article paragraphs whose first sentence is often unrelated to the chart, so Pew uses titles from `metadata.csv`. Garbled OCR-like titles are filtered out, which drops about 2k Pew queries; those charts stay in the pool as retrieval candidates.
 7. **Training details.** The loss is a multi-positive InfoNCE on the fused score plus per-branch losses, so neither head is starved when the gate leans one way. Batches mix sources in fixed proportions, so the gate can't simply learn which dataset a query came from. Hard negatives are re-mined from the current model each epoch.
+
+## Reproducing the main results
+
+The full pipeline took about 33 A100 GPU-hours for Qwen and DePlot, plus about 4 GPU-hours for Long-CLIP-L fine-tuning and encoding. The order is:
+
+1. `bash scripts/download_data.sh`, then `python -m qacr.data.prepare` and `python -m qacr.data.dedup` (steps 1–2).
+2. DePlot and Qwen descriptions for all four sources (step 3; on Sol: `docs/SOL.md`, Part 2).
+3. BGE encoding (step 4), then `python -m qacr.evaluate.run` for the untrained rows.
+4. Long-CLIP-L encoding, fine-tuning with and without hard negatives, the fusion gates, reranking and the significance tests: `docs/FINETUNE.md`, steps 0–5. That produces every row of the table above except SigLIP 2, which is step 5b with a different `clip.model`.
+
+All results land in `results/<name>/summary.md`, `metrics.json` (precise/fuzzy breakdown) and `per_query/*.jsonl` (input to `qacr.evaluate.significance`). Nothing is tuned on CRBench: checkpoints, gates and epochs are chosen on the ChartQA and Chart-to-Text validation splits.
+
+## Project tracks
+
+The project ran four parallel tracks during the semester. This repository holds Track C and the integrated CRBench evaluation; the others are listed here.
+
+| Track | Topic | Owner | Code |
+|---|---|---|---|
+| A | FactorChart | Nandika Taneja | `nandika` branch |
+| B | Graph (R-GCN) fusion on counterfactual charts; SigLIP 2 encoders | Parneet Kaur | `parneet` branch |
+| C | Query-aware multi-view retrieval on CRBench (this README) | Yash Ravindra Charde | `develop` / `main` |
+| D | Rule-routed query-aware gate | Harshvardhan Solanki | `harsh` branch |
+
+## License
+
+The code in this repository is released under the [MIT License](LICENSE). The license covers only the code written for this project. It does not cover the datasets, pretrained models or the outputs generated from them, which keep their own licenses (below).
+
+© 2026 Harshvardhan Solanki, Parneet Kaur, Nandika Taneja, Yash Ravindra Charde
+
+Developed as a course project for CSE 576: Topics in NLP, Fall 2026, at Arizona State University.
+
+Course instructor: Dr. Vivek Gupta.
+
+### Third-party data and models
+
+This repository does not redistribute any dataset or model weights; `scripts/download_data.sh` and the Hugging Face loaders fetch them from their sources. Please follow each license when you use them.
+
+| Resource | Used for | License (as stated by the source) |
+|---|---|---|
+| [ChartQA](https://github.com/vis-nlp/ChartQA) | training / validation charts and questions | GPL-3.0 ([dataset card](https://huggingface.co/datasets/ahmed-masry/ChartQA)) |
+| [Chart-to-Text](https://github.com/vis-nlp/Chart-to-text) (Statista, Pew) | training / validation charts and pseudo-queries | No license stated in the repository; see the source |
+| [CRBench](https://huggingface.co/datasets/lutaoyan/CRBench) | test only | No license found on the dataset page; see the source |
+| [Qwen/Qwen2.5-VL-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct) | chart descriptions | Apache-2.0 (model card) |
+| [google/deplot](https://huggingface.co/google/deplot) | chart-to-table extraction | Apache-2.0 |
+| [BAAI/bge-base-en-v1.5](https://huggingface.co/BAAI/bge-base-en-v1.5) | text embeddings | MIT |
+| [BAAI/bge-reranker-v2-m3](https://huggingface.co/BAAI/bge-reranker-v2-m3) | cross-encoder reranking | Apache-2.0 |
+| [zer0int/LongCLIP-L-Diffusers](https://huggingface.co/zer0int/LongCLIP-L-Diffusers) | Long-CLIP-L image/text encoder | MIT (card); original weights [BeichenZhang/LongCLIP-L](https://huggingface.co/BeichenZhang/LongCLIP-L): Apache-2.0 |
+| [openai/clip-vit-large-patch14](https://huggingface.co/openai/clip-vit-large-patch14) | CLIP baseline | MIT ([OpenAI CLIP](https://github.com/openai/CLIP)) |
+| [google/siglip2-large-patch16-384](https://huggingface.co/google/siglip2-large-patch16-384), [siglip2-base-patch16-224](https://huggingface.co/google/siglip2-base-patch16-224) | SigLIP 2 image/text encoders | see the model cards |
+
+Fine-tuned checkpoints derived from Long-CLIP-L (`runs/longclip_ft*`) are not published here; if you share them, the original model's license applies to them.
 
 ## Working as a team
 

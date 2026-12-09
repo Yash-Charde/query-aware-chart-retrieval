@@ -311,7 +311,7 @@ def main():
                 f.write(json.dumps(row) + "\n")
 
     (out_dir / "metrics.json").write_text(json.dumps(all_metrics, indent=2))
-    cols = [f"recall@{k}" for k in ks] + ["mrr", f"ndcg@{nk}", "top1"]
+    cols = [f"recall@{k}" for k in ks] + ["mrr", "mrr@10", f"ndcg@{nk}", "top1"]
     show_group = any("group" in e for e in all_metrics.values())
     extra = ["group top1"] if show_group else []
     lines = ["| method | " + " | ".join(cols + extra) + " | alpha |", "|" + "---|" * (len(cols) + len(extra) + 2)]
