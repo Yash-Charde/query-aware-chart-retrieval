@@ -15,6 +15,8 @@ The reported result does **not** use:
 
 CRBench is used only for final evaluation.
 
+This branch is built on the shared November codebase; the newer retrieval pipeline is maintained on `main`.
+
 ## Method
 
 The experiment has two retrieval methods.
@@ -91,7 +93,11 @@ SigLIP2 uses model-specific filenames in the same cache directory, so it does no
 
 ### Optional cache override for shared Sol installations
 
-The default commands use the repository `cache/` directory. If it points to another user's read-only scratch space, use the optional override `--set paths.cache=/scratch/$USER/siglip2-fusion-cache`. Before evaluation, the override folder must also contain query.npy, query.ids.json, desc.npy, and desc.ids.json copied from cache/crbench/emb/. This override is not required for a normal repository clone.
+The default commands use the repository `cache/` directory. If it points to another user's read-only scratch space, use the optional override `--set paths.cache=/scratch/$USER/siglip2-fusion-cache`. Before evaluation, the copied BGE query and description vectors must go inside the override's crbench/emb/ subfolder, not directly in the override root. For the Sol override above, run:
+
+    mkdir -p /scratch/$USER/siglip2-fusion-cache/crbench/emb && cp cache/crbench/emb/{query,desc}.* /scratch/$USER/siglip2-fusion-cache/crbench/emb/
+
+This override is not required for a normal repository clone.
 
 ## Generate SigLIP2 embeddings
 
