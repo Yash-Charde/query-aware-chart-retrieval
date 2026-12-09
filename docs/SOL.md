@@ -135,6 +135,23 @@ sbatch scripts/sol_run.sbatch bash -c 'python -m qacr.evaluate.run && python -m 
 cat results/crbench/summary.md
 ```
 
+Optional, the CLIP image-text baseline (download the model once in a CPU session with `MODELS=openai/clip-vit-large-patch14 bash scripts/sol_download_models.sh`):
+
+```bash
+sbatch scripts/sol_run.sbatch bash -c 'python -m qacr.encode.clip --source crbench && python -m qacr.evaluate.run --methods zs_desc zs_clip zs_clip_desc rrf_clip_desc --name crbench_clip'
+cat results/crbench_clip/summary.md
+```
+
+Optional, the training-free upgrades (view fusion and cross-encoder reranking; download the reranker once with `MODELS=BAAI/bge-reranker-v2-m3 bash scripts/sol_download_models.sh`):
+
+```bash
+sbatch scripts/sol_run.sbatch python -m qacr.evaluate.run --name crbench_rerank \
+  --methods zs_desc fuse_desc_meta rerank_zs_desc rerank_fuse_desc_meta
+cat results/crbench_rerank/summary.md
+```
+
+Fine-tuning Long-CLIP-L (ChartFinder's model) with and without hard negatives, and the query-aware fusion gate: see [FINETUNE.md](FINETUNE.md).
+
 ## 11. Train every model and evaluate
 
 ```bash

@@ -1,12 +1,7 @@
 # Default configuration for Query-Aware Efficient Chart Retrieval.
 # Override any value from the command line, e.g.
 #   python -m qacr.train --set model.gate=global train.epochs=5
-#semantic_field: clip_image
-#query_embedding_field: clip_query
-#table_field: gold_table
-semantic_field: desc
-query_embedding_field: query
-table_field: table
+
 paths:
   raw: data/raw              # downloaded datasets (not committed)
   processed: data/processed  # normalized charts.jsonl / queries.jsonl per source
@@ -16,7 +11,6 @@ paths:
 
 sources:
   train: [chartqa, c2t_statista, c2t_pew]  # train + val splits come from these
- # train: [chartqa]
   eval: crbench                            # test only: never used for training
 
 data:
@@ -66,15 +60,74 @@ bge:
   max_length: 512
   query_instruction: "Represent this sentence for searching relevant passages: "
 
-#nt: added this to train on CLIP
+# Image-text baseline (qacr.encode.clip): the query is matched directly against the chart
+# image, as in CLIP-based retrievers such as ChartFinder. Not part of our method.
 clip:
-  model: openai/clip-vit-base-patch16
-  batch_size: 128
-#
+  model: openai/clip-vit-large-patch14   # ViT-L/14; Long-CLIP-L: zer0int/LongCLIP-L-Diffusers
+  name: clip                             # prefix of the cached vectors and of the method names
+  resize: direct                         # direct: whole chart resized (ChartFinder) | crop: center crop
+  image_batch_size: 64
+  text_batch_size: 256
+  fusion_weight: 0.5                     # zs_clip_desc: weight of the CLIP score (after per-query z-scoring)
+
+# Fine-tuning the CLIP-style model ChartFinder uses (python -m qacr.finetune_clip).
+# ChartFinder = Long-CLIP-L fine-tuned contrastively (lr 1e-6, 20 epochs, batch 256, direct resize).
+finetune:
+  model: zer0int/LongCLIP-L-Diffusers   # original Long-CLIP-L (ViT-L/14, 248 text tokens) in transformers format
+  run_name: longclip_ft                 # output: runs/<run_name>/best
+  resize: direct                        # keep the whole chart (no center crop), as ChartFinder does
+  epochs: 10
+  batch_size: 256                       # distinct charts per step (lower to 128 if the GPU runs out of memory)
+  lr: 2.0e-6
+  weight_decay: 0.1
+  warmup_frac: 0.05
+  grad_clip: 1.0
+  gradient_checkpointing: true
+  train_towers: both                    # both | text | vision
+  num_workers: 8
+  eval_batch_size: 256
+  val_max_charts: 6000                  # validation subset (val splits of the training sources)
+  seed: 42
+  text_weights:                         # how often each kind of text is paired with a chart
+    query: 0.4                          # pseudo-queries (ChartQA questions, Chart-to-Text captions/titles)
+    desc: 0.4                           # Qwen description (visual + statistical content)
+    meta: 0.1                           # title and axis labels
+    insight: 0.1                        # Qwen insights, if generated (--prompt insight)
+  hard_negatives:
+    enabled: true                       # the knob: false = in-batch negatives only (ChartFinder-style)
+    start_epoch: 1                      # epoch 0 uses in-batch negatives only
+    per_query: 1                        # extra hard-negative images per chart in a batch
+    rank_min: 3                         # skip the very top ranks (often unlabeled true matches)
+    rank_max: 50
+    pool: 10                            # candidates kept per chart; per_query are sampled from them
+    phash_max_distance: 4               # never use near-duplicate images as negatives
+
+# Query-aware fusion of two views (python -m qacr.fusion_gate): alpha(q) decides per query how much
+# to trust the description view versus the (fine-tuned) image view.
+fusion:
+  image: lcft                           # clip.name of the image vectors to fuse with the description
+  mode: query                           # query (alpha per query) | global (one alpha) | fixed (0.5)
+  run_name: null                        # default: fusion_<image>_<mode>
+  hidden: 128
+  epochs: 30
+  batch_size: 256
+  lr: 1.0e-3
+  holdout: 0.2                          # share of validation queries kept aside for early stopping
+  seed: 42
+
+# Second-stage reranking (qacr.evaluate.run methods rerank_<method>): a cross-encoder reads
+# the query together with each top-ranked chart's text and re-orders them. Fixed settings,
+# nothing tuned on CRBench.
+rerank:
+  model: BAAI/bge-reranker-v2-m3
+  top_k: 100                 # first-stage candidates re-ordered per query (= eval depth)
+  doc_fields: [meta, desc]   # chart text it reads: title/axis transcription, then the description
+  max_length: 512
+  batch_size: 32
+
 # Which table vectors the table branch uses: table (DePlot) | gold_table (ablation upper bound)
-#table_field: table
-#table_field: gold_table
 table_field: table
+
 table:
   max_rows: 30        # rows kept when a table is turned into text for BGE
   keep_title: true    # keep DePlot's "TITLE | ..." line

@@ -1,655 +1,203 @@
-# Query-Aware Data-Aware Chart Retrieval with CLIP-B/16
+# Query-Aware Efficient Chart Retrieval
 
-This branch extends the query-aware chart retrieval framework with **CLIP ViT-B/16** as the visual-semantic representation.
+CSE 576 project (Arizona State University): Harshvardhan Solanki, Parneet Kaur, Nandika Taneja, Yash Ravindra Charde.
 
-The goal of the experiment is to investigate whether combining visual-semantic CLIP representations with **structured chart data** improves chart retrieval compared with zero-shot CLIP retrieval.
+Given a natural-language question, retrieve the chart that answers it from a large collection. Every chart is seen through two views: a **semantic description** written by Qwen2.5-VL-7B and a **data table** extracted by DePlot. Both, and the query, are encoded with frozen BGE-base-en-v1.5 and small trained projection heads. A **gate** learns, from the query alone, how much to trust each view:
 
-The final system combines:
-
-- CLIP ViT-B/16 text embeddings for queries
-- CLIP ViT-B/16 image embeddings for charts
-- BGE embeddings of structured chart tables
-- Trainable projection heads
-- Query-aware fusion
-- Hard-negative mining
-
-CLIP and BGE remain frozen during retrieval-model training.
-
----
-
-## Architecture
-
-The system uses three representations:
-
-- **Query representation:** CLIP ViT-B/16 text embedding — 512 dimensions
-- **Semantic chart representation:** CLIP ViT-B/16 image embedding — 512 dimensions
-- **Structured chart representation:** BGE embedding of the dataset-provided gold table — 768 dimensions
-
-Because these representations have different dimensionalities, separate trainable projection heads map them into a common **512-dimensional retrieval space**.
-
-### Retrieval Pipeline
-
-```text
-                         Query
-                           |
-                           v
-                  CLIP-B/16 Text
-                        512-D
-                           |
-                           v
-                  Query Projection
-                           |
-                         512-D
-                           |
-             +-------------+-------------+
-             |                           |
-             |                           |
-      Semantic Branch              Data Branch
-             |                           |
-        Chart Image                  Gold Table
-             |                           |
-             v                           v
-       CLIP-B/16 Image               BGE Encoder
-           512-D                       768-D
-             |                           |
-             v                           v
-     Semantic Projection          Table Projection
-             |                           |
-           512-D                       512-D
-             |                           |
-             v                           v
-      cosine(q, image)             cosine(q, table)
-             |                           |
-             +-------------+-------------+
-                           |
-                    Query-Aware Gate
-                           |
-                  alpha(q), 1-alpha(q)
-                           |
-                           v
-                      Fused Score
-                           |
-                           v
-                     Chart Ranking
+```
+S(q, c) = α(q) · cos(z_q, z_sem) + (1 − α(q)) · cos(z_q, z_table)
 ```
 
-### Retrieval Score
+We expect α to lean on the table for precise questions ("revenue in 2022?") and on the description for broad ones ("a slow recovery"). Evaluation is on CRBench (21,862 charts, 326 queries).
 
-The final retrieval score is:
-
-$$
-S(q,c) =
-\alpha(q)\left[a_1\cos(z_q,z_{\mathrm{sem}})+b_1\right]
-+
-(1-\alpha(q))
-\left[a_2\cos(z_q,z_{\mathrm{tab}})+b_2\right]
-$$
-
-where:
-
-- $z_q$ is the projected CLIP query representation,
-- $z_{\mathrm{sem}}$ is the projected CLIP chart-image representation,
-- $z_{\mathrm{tab}}$ is the projected BGE table representation,
-- $\alpha(q)$ is the semantic-branch weight.
-
-For the query-aware model:
-
-$$
-\alpha(q)=\sigma\left(\mathrm{MLP}(h_q)\right)
-$$
-
-The table weight is therefore:
-
-$$
-\beta(q)=1-\alpha(q)
-$$
-
-CLIP and BGE remain frozen. Training updates the projection heads, fusion gate, branch-calibration parameters, and contrastive temperature.
-
----
-
-## Datasets
-
-The experiment uses the official train, validation, and test splits from three chart datasets.
-
-| Dataset | Charts | Queries |
-|---|---:|---:|
-| ChartQA | 17,141 | 23,111 |
-| Chart-to-Text Statista | 34,811 | 32,501 |
-| Chart-to-Text Pew | 9,285 | 7,309 |
-| **Total** | **61,237** | **62,921** |
-
-### ChartQA
-
-| Split | Charts | Queries |
-|---|---:|---:|
-| Train | 15,474 | 20,901 |
-| Validation | 680 | 960 |
-| Test | 987 | 1,250 |
-
-### Chart-to-Text Statista
-
-| Split | Charts | Queries |
-|---|---:|---:|
-| Train | 24,368 | 22,741 |
-| Validation | 5,221 | 4,878 |
-| Test | 5,222 | 4,882 |
-
-### Chart-to-Text Pew
-
-| Split | Charts | Queries |
-|---|---:|---:|
-| Train | 6,500 | 5,130 |
-| Validation | 1,392 | 1,099 |
-| Test | 1,393 | 1,080 |
-
-The retrieval model is jointly trained using the training splits of all three datasets.
-
-Validation splits are used for model selection. Final reported results use the held-out test splits.
-
----
-
-## Configuration
-
-The repository retains the original generic configuration:
-
-```text
-configs/default.yaml
+```mermaid
+flowchart LR
+  subgraph offline["Offline, once per chart"]
+    img[Chart image] --> deplot[DePlot] --> tab[Table text] --> bge1[BGE]
+    img --> qwen[Qwen2.5-VL] --> desc[Description] --> bge2[BGE]
+    bge1 --> ht[table head] --> zt[z_table]
+    bge2 --> hs[semantic head] --> zs[z_sem]
+    zs --> idx[(FAISS index<br/>z_sem ; z_table)]
+    zt --> idx
+  end
+  subgraph online["Online, per question"]
+    q[Question] --> bge3[BGE] --> qh[query head] --> zq[z_q]
+    bge3 --> gate[gate] --> a["α, 1 − α"]
+    zq --> qv["α·z_q ; (1−α)·z_q"]
+    a --> qv
+    qv --> search[inner-product search]
+    idx --> search --> top[Top-K charts]
+  end
 ```
 
-The CLIP-B/16 experiment uses:
+## Repository layout
 
-```text
-configs/clip_b16.yaml
+```
+configs/default.yaml       every setting; override with --set key=value
+scripts/                   dataset download, ASU Sol setup and SLURM jobs (see docs/SOL.md)
+src/qacr/
+  data/                    loaders → data/processed/<source>/{charts,queries}.jsonl, CRBench-overlap check
+  preprocess/              DePlot and Qwen passes (resumable, shardable), table parsing, reliability features
+  encode/bge.py            frozen BGE → cache/<source>/emb/*.npy
+  encode/clip.py           CLIP/Long-CLIP/SigLIP on chart images + queries (direct resize, as ChartFinder)
+  finetune_clip.py         fine-tune Long-CLIP-L (ChartFinder's model) on our charts; hard negatives on/off
+  fusion_gate.py           query-aware alpha between the description view and the (fine-tuned) image view
+  model/                   projection heads, six gate modes, contrastive loss
+  train.py                 training loop, hard-negative mining, best-MRR checkpoint
+  index.py                 FAISS index build + live search
+  evaluate/                metrics, baselines, significance test, DePlot error rate, annotator agreement
+tests/                     unit tests + a synthetic end-to-end run (CPU, ~15 s)
+docs/TASKS.md              task board by proposal phase
+docs/SOL.md                step-by-step guide for ASU's Sol cluster
 ```
 
-The primary CLIP configuration uses:
+`data/raw`, `data/processed`, `cache`, `runs` and `results` are git-ignored. Share large caches through a shared Sol folder or Google Drive, not git.
 
-```yaml
-semantic_field: clip_image
-query_embedding_field: clip_query
-table_field: gold_table
-```
-
-This corresponds to:
-
-```text
-Query       -> CLIP text  -> 512-D
-Chart image -> CLIP image -> 512-D
-Gold table  -> BGE        -> 768-D
-```
-
-Additional ablation configurations include:
-
-```text
-configs/table_only.yaml
-configs/fixed.yaml
-configs/global.yaml
-```
-
----
-
-## Installation
-
-Create the project environment and install the package according to the repository setup instructions.
-
-Verify the installation with:
+## Setup
 
 ```bash
-pytest -q
+conda create -n qacr python=3.11 -y && conda activate qacr
+pip install torch                        # pick the build for your machine from pytorch.org
+pip install -e ".[models,dev]"
+make test                                # 26 tests should pass
 ```
 
-The repository test suite should pass using `configs/default.yaml`.
+## Running the pipeline
 
-CLIP-specific experiments should explicitly use:
+Steps 3 and 4 need a GPU. Everything else runs on a laptop, because training only touches small MLPs over cached vectors.
 
-```text
-configs/clip_b16.yaml
-```
-
----
-
-## Data Preparation
-
-Prepare the datasets before generating embeddings.
-
-The experiments use:
-
-```text
-ChartQA
-Chart-to-Text Statista
-Chart-to-Text Pew
-```
-
-Generated datasets, embedding caches, checkpoints, and logs are intentionally excluded from Git because of their size.
-
----
-
-## Generate CLIP Embeddings
-
-Generate CLIP-B/16 image and query embeddings for ChartQA:
+### 1. Download and prepare the data
 
 ```bash
-python -m qacr.encode.clip --source chartqa --mode all
+bash scripts/download_data.sh            # ChartQA + Chart-to-Text (GitHub), CRBench (Hugging Face)
+python -m qacr.data.crbench --inspect    # quick check: 21,862 charts, 195 precise + 131 fuzzy queries, 247 groups
 ```
 
-Generate Statista embeddings:
+CRBench needs no configuration. Its 21,862 charts are stored inside 9 `.arrow` files; `prepare` extracts them once to `data/raw/CRBench/corpus/`. Each query in `precise.json` (195, content-based) and `fuzzy.json` (131, purpose-based) names its target chart through `origin_path`. Each query also belongs to a group in `images_sorted/<id>/` of 5 visually similar charts (the target plus 4 look-alikes), which evaluation uses as a second, harder test. Then:
 
 ```bash
-python -m qacr.encode.clip --source c2t_statista --mode all
+python -m qacr.data.prepare              # all four sources
 ```
 
-Generate Pew embeddings:
+Expected counts (the first three were checked against the real files):
+
+| Source | Charts (train / val / test) | Queries |
+|---|---|---|
+| ChartQA (augmented) | 15,474 / 680 / 987 | 20,901 / 960 / 1,250 |
+| Chart-to-Text Statista | 24,368 / 5,221 / 5,222 | ≈27.8k in total (pseudo-queries) |
+| Chart-to-Text Pew | 6,500 / 1,392 / 1,393 | ≈7.3k in total after filtering |
+| CRBench | 21,862 (test only) | 326 (195 precise + 131 fuzzy), each with a 5-chart look-alike group |
+
+### 2. Remove training charts that also appear in CRBench
 
 ```bash
-python -m qacr.encode.clip --source c2t_pew --mode all
+python -m qacr.data.dedup                # → data/processed/excluded_charts.txt + dedup_report.json
 ```
 
-The resulting representations have dimensions:
-
-```text
-CLIP image embedding: 512-D
-CLIP query embedding: 512-D
-```
-
----
-
-## Generate Structured Table Embeddings
-
-The structured branch uses BGE embeddings of dataset-provided gold tables.
-
-ChartQA:
+### 3. Offline GPU passes (DePlot and Qwen, once per chart)
 
 ```bash
-python -m qacr.encode.bge --source chartqa --fields gold_table
+python -m qacr.preprocess.deplot --source chartqa --limit 50          # try a few first, then drop --limit
+python -m qacr.preprocess.qwen_describe --source chartqa --limit 50
+python -m qacr.preprocess.qwen_describe --source crbench --prompt metadata   # text for the metadata baseline
 ```
 
-Statista:
+Run every source: `chartqa`, `c2t_statista`, `c2t_pew` and `crbench`. Add `--skip-excluded` to skip charts removed in step 2. Jobs resume where they stopped. To split one source over several GPUs (or teammates), use `--shard i --num-shards n`. On ASU Sol, follow **[docs/SOL.md](docs/SOL.md)**, e.g. `sbatch --export=ALL,STEP=qwen,SOURCE=crbench scripts/sol_gpu_job.sbatch`.
+
+**Compute.** That's about 83k charts. Qwen-7B is the expensive part: at roughly 1–2 s per chart on one A100 with plain transformers, it comes to tens of GPU-hours. For the full run, use `--set qwen.backend=server` with any OpenAI-compatible vLLM server (on Sol: `scripts/sol_qwen_server.sbatch`, which uses RC's shared vLLM container), and `qwen.model=Qwen/Qwen2.5-VL-3B-Instruct` while developing. DePlot is much cheaper.
+
+### 4. Encode with frozen BGE
 
 ```bash
-python -m qacr.encode.bge --source c2t_statista --fields gold_table
+python -m qacr.encode.bge --source chartqa      # repeat per source
 ```
 
-Pew:
+### 5. First results: zero-shot baselines and DePlot quality
 
 ```bash
-python -m qacr.encode.bge --source c2t_pew --fields gold_table
+python -m qacr.evaluate.run                                   # zs_desc, zs_table, zs_equal, zs_meta, bm25_meta, rrf
+python -m qacr.evaluate.deplot_quality --source chartqa --split val
 ```
 
-The resulting representation is:
+#### Image-text baseline with CLIP
 
-```text
-Gold table -> BGE -> 768-D
-```
-
----
-
-## Training
-
-The final model is trained jointly on:
-
-```text
-ChartQA
-+ Statista
-+ Pew
-```
-
-### Training Hyperparameters
-
-| Parameter | Value |
-|---|---:|
-| Epochs | 10 |
-| Batch size | 256 |
-| Learning rate | 5e-4 |
-| Weight decay | 0.01 |
-| Warmup fraction | 0.05 |
-| Auxiliary loss weight | 0.5 |
-| Random seed | 42 |
-
-Hard-negative mining begins after epoch 0.
-
-| Hard-negative parameter | Value |
-|---|---:|
-| Start epoch | 1 |
-| Negatives per query | 2 |
-| Minimum rank | 3 |
-| Maximum rank | 50 |
-
-Train the query-aware CLIP model with:
+ChartFinder, the published CRBench baseline, is CLIP-based: it matches the question against the chart image itself. To test that idea on our own setup, encode the CRBench images and queries with frozen CLIP ViT-L/14 and evaluate three extra methods:
 
 ```bash
-python -m qacr.train --config configs/clip_b16.yaml
+python -m qacr.encode.clip --source crbench        # needs the CRBench images in data/raw/CRBench/corpus
+python -m qacr.evaluate.run --methods zs_desc zs_clip zs_clip_desc rrf_clip_desc --name crbench_clip
 ```
 
-On ASU Sol, the provided Slurm scripts can be used to request an A100 GPU and run training as a batch job.
+| Method | What it scores |
+|---|---|
+| `zs_clip` | CLIP: query text vs chart image, no description or table |
+| `zs_clip_desc` | CLIP image score + our description score, each z-scored per query, mixed 50/50 (`clip.fusion_weight`) |
+| `rrf_clip_desc` | Reciprocal rank fusion of `zs_clip` and `zs_desc` |
 
----
+CLIP reads at most 77 tokens of a query; the encoder logs how many queries were truncated. Other CLIP-style models work the same way, for example `--set clip.model=openai/clip-vit-large-patch14-336 clip.name=clip336` (then the methods are `zs_clip336`, ...), or SigLIP with `clip.model=google/siglip-so400m-patch14-384 clip.name=siglip`. The CLIP methods are also part of the default `qacr.evaluate.run` list once the vectors exist.
 
-# Experimental Results
+#### Upgrades to description retrieval: view fusion and reranking
 
-Evaluation uses:
-
-- Recall@1
-- Recall@5
-- Recall@10
-- Mean Reciprocal Rank (MRR)
-- nDCG@10
-
----
-
-## ChartQA Test Results
-
-Evaluation uses **1,250 test queries over 987 candidate charts**.
-
-| Method | R@1 | R@5 | R@10 | MRR | nDCG@10 | Mean alpha |
-|---|---:|---:|---:|---:|---:|---:|
-| CLIP-B/16 zero-shot | 8.0 | 13.2 | 16.6 | 11.1 | 11.7 | — |
-| Fixed 50/50 | 56.2 | 88.7 | 94.2 | 70.3 | 75.9 | 0.50 |
-| Global gate | 58.2 | **89.5** | **94.9** | 71.7 | 77.2 | 0.41 |
-| Table-only | **59.3** | 88.7 | 94.0 | **72.1** | 77.2 | 0.00 |
-| Query-aware gate | 58.5 | 89.2 | 94.8 | 72.0 | **77.4** | 0.13 |
-
-### Improvement over Zero-Shot CLIP
-
-For the query-aware model:
-
-| Metric | CLIP | Query-aware | Absolute improvement |
-|---|---:|---:|---:|
-| R@1 | 8.0 | 58.5 | +50.5 pp |
-| R@5 | 13.2 | 89.2 | +76.0 pp |
-| R@10 | 16.6 | 94.8 | +78.2 pp |
-| MRR | 11.1 | 72.0 | +60.9 pp |
-| nDCG@10 | 11.7 | 77.4 | +65.7 pp |
-
-The table-only model obtains the highest R@1 and MRR on ChartQA, while the query-aware model obtains the highest nDCG@10.
-
----
-
-## Statista Test Results
-
-Evaluation uses **4,882 test queries over 5,222 candidate charts**.
-
-| Method | R@1 | R@5 | R@10 | MRR | nDCG@10 | Mean alpha |
-|---|---:|---:|---:|---:|---:|---:|
-| CLIP-B/16 zero-shot | 4.5 | 9.5 | 13.1 | 7.3 | 8.2 | — |
-| Table-only | 42.2 | 72.6 | 82.4 | 55.9 | 61.7 | 0.00 |
-| Query-aware | **44.0** | **73.7** | **83.3** | **57.3** | **63.1** | 0.13 |
-
-The query-aware model outperforms table-only across all reported Statista metrics.
-
-Recall@1 improves from:
-
-$$
-4.5\% \rightarrow 44.0\%
-$$
-
-an absolute improvement of **39.5 percentage points** over zero-shot CLIP.
-
----
-
-## Pew Test Results
-
-Evaluation uses **1,080 test queries over 1,393 candidate charts**.
-
-| Method | R@1 | R@5 | R@10 | MRR | nDCG@10 | Mean alpha |
-|---|---:|---:|---:|---:|---:|---:|
-| CLIP-B/16 zero-shot | 62.1 | 76.7 | 80.6 | 68.8 | 71.4 | — |
-| Table-only | 85.4 | 96.9 | 98.2 | 90.7 | 92.5 | 0.00 |
-| Query-aware | **86.2** | **97.2** | **98.4** | **91.3** | **93.0** | 0.16 |
-
-Pew differs from ChartQA and Statista because zero-shot CLIP already performs strongly.
-
-Nevertheless, adding structured data improves Recall@1 from:
-
-$$
-62.1\% \rightarrow 86.2\%
-$$
-
-an absolute improvement of **24.1 percentage points**.
-
----
-
-# Cross-Dataset Comparison
-
-## Recall@1
-
-| Model | ChartQA | Statista | Pew |
-|---|---:|---:|---:|
-| CLIP-B/16 zero-shot | 8.0 | 4.5 | 62.1 |
-| Table-only | **59.3** | 42.2 | 85.4 |
-| Query-aware | 58.5 | **44.0** | **86.2** |
-
----
-
-## Full Cross-Dataset Results
-
-| Dataset / Model | R@1 | R@5 | R@10 | MRR | nDCG@10 |
-|---|---:|---:|---:|---:|---:|
-| ChartQA — CLIP | 8.0 | 13.2 | 16.6 | 11.1 | 11.7 |
-| ChartQA — Table-only | **59.3** | 88.7 | 94.0 | **72.1** | 77.2 |
-| ChartQA — Query-aware | 58.5 | **89.2** | **94.8** | 72.0 | **77.4** |
-| Statista — CLIP | 4.5 | 9.5 | 13.1 | 7.3 | 8.2 |
-| Statista — Table-only | 42.2 | 72.6 | 82.4 | 55.9 | 61.7 |
-| Statista — Query-aware | **44.0** | **73.7** | **83.3** | **57.3** | **63.1** |
-| Pew — CLIP | 62.1 | 76.7 | 80.6 | 68.8 | 71.4 |
-| Pew — Table-only | 85.4 | 96.9 | 98.2 | 90.7 | 92.5 |
-| Pew — Query-aware | **86.2** | **97.2** | **98.4** | **91.3** | **93.0** |
-
----
-
-# Ablation Study
-
-Four fusion strategies were compared with the CLIP baseline.
-
-### Table-only
-
-$$
-\alpha = 0
-$$
-
-Only the structured table branch contributes to the final score.
-
-### Fixed Fusion
-
-$$
-\alpha = 0.5
-$$
-
-CLIP and structured representations receive equal weight.
-
-### Global Gate
-
-A single learned value of $\alpha$ is shared by every query.
-
-The final ChartQA global model learned approximately:
-
-$$
-\alpha = 0.41
-$$
-
-### Query-Aware Gate
-
-The fusion weight depends on the individual query:
-
-$$
-\alpha(q)=\sigma\left(\mathrm{MLP}(h_q)\right)
-$$
-
-The mean semantic weights observed on the test datasets were:
-
-| Dataset | Mean alpha |
-|---|---:|
-| ChartQA | 0.13 |
-| Statista | 0.13 |
-| Pew | 0.16 |
-
-These values indicate that the learned model places most of its weight on the structured-data branch.
-
----
-
-# Main Findings
-
-## 1. Structured chart data substantially improves retrieval
-
-The largest and most consistent result is the improvement obtained by introducing explicit structured chart information.
-
-Query-aware Recall@1 improves over zero-shot CLIP by:
-
-```text
-ChartQA:   8.0 -> 58.5   (+50.5 pp)
-Statista:  4.5 -> 44.0   (+39.5 pp)
-Pew:      62.1 -> 86.2   (+24.1 pp)
-```
-
-The benefit is therefore observed across all three evaluated datasets.
-
----
-
-## 2. The structured branch provides the majority of the retrieval signal
-
-The query-aware model learns low semantic weights:
-
-```text
-ChartQA:   alpha = 0.13
-Statista:  alpha = 0.13
-Pew:       alpha = 0.16
-```
-
-This means that, on average, approximately **84–87% of the fusion weight is assigned to the structured-data branch**.
-
----
-
-## 3. CLIP provides complementary information
-
-The table-only model is already substantially stronger than zero-shot CLIP.
-
-However, query-aware fusion improves over table-only across all reported metrics on Statista and Pew.
-
-On ChartQA, table-only obtains slightly higher R@1 and MRR, while query-aware fusion obtains higher R@5, R@10, and nDCG@10.
-
-Therefore, the experiments suggest that CLIP contributes complementary visual-semantic information, although structured chart data remains the dominant retrieval signal.
-
----
-
-## 4. Equal weighting is not optimal
-
-The fixed 50/50 model achieves:
-
-```text
-ChartQA R@1: 56.2
-ChartQA MRR: 70.3
-```
-
-Both learned weighting approaches perform better on these metrics.
-
-This suggests that visual and structured representations should not automatically receive equal weight.
-
----
-
-# Important Limitation: Gold Tables
-
-The structured branch in these experiments uses **dataset-provided gold tables** rather than tables automatically extracted from chart images.
-
-The experimental pipeline is therefore:
-
-```text
-Dataset Gold Table
-       |
-       v
-      BGE
-       |
-       v
-Structured Representation
-       |
-       v
-Data-Aware Retrieval
-```
-
-rather than:
-
-```text
-Chart Image
-     |
-     v
-Automatic Table Extractor
-     |
-     v
-Predicted Table
-     |
-     v
-BGE
-     |
-     v
-Data-Aware Retrieval
-```
-
-Gold tables were intentionally used to isolate the contribution of structured chart information from table-extraction errors.
-
-Therefore, the reported results should be interpreted as a **gold-table / oracle structured-data setting**.
-
-They do not represent the performance of a fully image-only end-to-end system.
-
-A production system would require an automatic table extractor such as DePlot. Extraction errors could reduce retrieval performance.
-
-A natural future experiment is therefore to compare:
-
-```text
-Gold-table retrieval
-        vs.
-Automatically extracted-table retrieval
-```
-
-to quantify the effect of table-extraction quality.
-
----
-
-# Testing
-
-Run the complete test suite with:
+Two training-free upgrades that build on our text views, with fixed settings (nothing tuned on CRBench):
 
 ```bash
-pytest -q
+python -m qacr.evaluate.run --name crbench_rerank --methods zs_desc fuse_desc_meta rerank_zs_desc rerank_fuse_desc_meta
 ```
 
-The original/default pipeline uses:
+| Method | What it does |
+|---|---|
+| `fuse_desc_meta` | Averages the description and title/axis scores after z-scoring each per query (any views joined by `_`: `desc`, `table`, `meta`, `clip`) |
+| `rerank_zs_desc` | A cross-encoder (`BAAI/bge-reranker-v2-m3`) reads the query with each of the top 100 charts' title/axis text and description, and re-orders them |
+| `rerank_fuse_desc_meta` | The same reranking on top of `fuse_desc_meta` |
 
-```text
-configs/default.yaml
+Settings live under `rerank:` in `configs/default.yaml` (`top_k`, `doc_fields`, `model`).
+
+#### Fine-tuning ChartFinder's model and query-aware fusion
+
+See [docs/FINETUNE.md](docs/FINETUNE.md): fine-tune Long-CLIP-L with and without hard negatives (`finetune.hard_negatives.enabled`), then learn a per-query α between it and the description view (`python -m qacr.fusion_gate`), and evaluate with `--gates`.
+
+### 6. Train the main model and every gate baseline
+
+```bash
+make train-all     # model.gate = sem_only, table_only, fixed, global, query_gate, reliability_gate
 ```
 
-CLIP-specific experiments use:
+Each run writes `runs/<gate>/best.pt` (best validation MRR) and `log.jsonl` (loss, validation metrics, mean α per source). Use `--set train.seed=1 train.run_name=query_gate_s1` for extra seeds.
 
-```text
-configs/clip_b16.yaml
+### 7. Evaluate, test significance, search
+
+```bash
+python -m qacr.evaluate.run --checkpoints runs/*/best.pt
+python -m qacr.evaluate.significance results/crbench/per_query/query_gate.jsonl \
+    results/crbench/per_query/global.jsonl --metric ndcg@10
+python -m qacr.index build  --checkpoint runs/query_gate/best.pt
+python -m qacr.index search --checkpoint runs/query_gate/best.pt --query "Honda overtakes Toyota after 2021"
 ```
 
-Keeping these configurations separate preserves compatibility with the repository's original synthetic end-to-end tests.
+`results/crbench/summary.md` has the main table: full-corpus ranking metrics plus `group top1` (how often the correct chart beats its 4 look-alikes). `metrics.json` adds the breakdowns by precise/fuzzy and by query type, plus mean α per query type. To get the query-type breakdown, two teammates each label all 326 queries in a copy of `data/annotations/crbench_qtypes.csv.template` (numerical / trend / comparison / mixed). Check agreement with `python -m qacr.evaluate.agreement a.csv b.csv`, resolve the disagreements, and save the final labels as `data/annotations/crbench_qtypes.csv`.
 
----
+## Experiments → research questions
 
-# Repository Notes
+| RQ | Comparison | Command |
+|---|---|---|
+| RQ1: does a learned per-query weight help? | `query_gate` vs `sem_only`, `table_only`, `fixed`, `global`, zero-shot, RRF | steps 5–7 |
+| Text views vs the chart image | `zs_desc` vs `zs_clip` (CLIP on the image, as in ChartFinder) and their fusions | step 5, CLIP baseline |
+| RQ2: visually similar distractors | `group top1`: the correct chart vs its 4 look-alikes in each CRBench group (chance 20%); per-query-type results; α by type | step 7, `summary.md` / `metrics.json` |
+| RQ3: transfer to BI charts | validation MRR (ChartQA/Chart-to-Text) vs CRBench | `log.jsonl` vs step 7 |
+| RQ4: reliability-aware gate | `reliability_gate` vs `query_gate`; DePlot error rate; gold-table upper bound | below |
 
-Large machine-specific/generated artifacts are excluded from Git, including:
+Gold-table upper bound (how much DePlot's mistakes cost): `python -m qacr.encode.bge --source chartqa --fields gold_table`, then evaluate on ChartQA test with `--source chartqa --split test --set table_field=gold_table` and compare with the same command without the override.
 
-```text
-data/raw/
-data/processed/
-cache/
-runs/
-results/
-logs/
-```
+## Design decisions worth stating in the report
 
-This repository therefore contains the implementation and experiment configuration but does not include downloaded datasets, generated embedding caches, or trained model checkpoints.
+1. **CRBench is used only for testing.** Section 3.1 of the proposal lists it in the training corpus, but training on it would leak the test set. Checkpoints are selected on the ChartQA and Chart-to-Text validation splits.
+2. **Overlap is removed.** CRBench reuses Statista and Pew charts, which also appear in ChartQA and Chart-to-Text. `qacr.data.dedup` drops near-identical images (perceptual hash) and identical titles from training.
+3. **"Separate" table encoder.** While BGE is frozen, a separate copy gives the same vectors as the shared one, so each text is encoded once. The branches differ through their own projection heads. Fine-tuning BGE (e.g. LoRA) would be the next step if the heads plateau.
+4. **Head initialization.** All three heads start from the same orthogonal projection, so the untrained model scores like zero-shot BGE. In testing, randomly initialized heads started far below zero-shot and barely recovered.
+5. **Single-index search.** For query-only gates, `[α·a₁·z_q ; (1−α)·a₂·z_q] · [z_sem ; z_table]` reproduces the fused score up to a per-query constant, so one FAISS search gives the exact ranking (checked in `tests/test_model.py`). The reliability gate depends on the chart, so it is scored by brute force; at ~22k charts that is still fast.
+6. **Chart-to-Text pseudo-queries.** Statista uses the first caption sentence. Pew captions are article paragraphs whose first sentence is often unrelated to the chart, so Pew uses titles from `metadata.csv`. Garbled OCR-like titles are filtered out, which drops about 2k Pew queries; those charts stay in the pool as retrieval candidates.
+7. **Training details.** The loss is a multi-positive InfoNCE on the fused score plus per-branch losses, so neither head is starved when the gate leans one way. Batches mix sources in fixed proportions, so the gate can't simply learn which dataset a query came from. Hard negatives are re-mined from the current model each epoch.
 
----
+## Working as a team
 
-# Conclusion
-
-This experiment demonstrates that combining **CLIP ViT-B/16 visual-semantic representations with structured chart data** can substantially improve chart retrieval.
-
-Across ChartQA, Statista, and Pew, the data-aware models substantially outperform zero-shot CLIP.
-
-The ablation experiments show that structured information provides the majority of the retrieval signal. At the same time, query-aware fusion demonstrates that CLIP can provide complementary information, producing improvements over table-only retrieval on Statista and Pew and improvements in deeper-ranking metrics on ChartQA.
-
-Overall, the results support a data-aware retrieval architecture in which visual-semantic and structured chart representations are jointly modeled rather than relying exclusively on visual similarity.
+Work on a branch per task (`git switch -c deplot-runner`), open a pull request, and let the CI workflow run the tests before merging. See `docs/TASKS.md` for the task board.
