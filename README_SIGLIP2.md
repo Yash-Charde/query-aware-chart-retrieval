@@ -39,7 +39,7 @@ No BGE query instruction is added to SigLIP2 queries. SigLIP2 is trained for dir
 
 ### Field compatibility
 
-For compatibility with the existing evaluation pipeline, the direct SigLIP2 chart-image embedding is stored in the `desc` embedding field. Therefore, `zs_desc` in the result table means **direct SigLIP2 query-to-image retrieval**, not retrieval over a generated textual description.
+SigLIP2 chart-image embeddings are stored in a separate named image field, while `desc` continues to contain the BGE embeddings of Qwen-generated chart descriptions. This separation allows direct evaluation of the image view (`zs_siglip2l`), description view (`zs_desc`), and their fixed 50/50 per-query z-score fusion (`zs_siglip2l_desc`).
 
 ## Data reuse
 
@@ -126,33 +126,38 @@ runs/siglip2/query_gate/best.pt
 
 ## CRBench evaluation
 
+The strongest experiment uses frozen `google/siglip2-large-patch16-384` image embeddings together with the existing Qwen-description embeddings. No CRBench examples are used for training or tuning.
+
 ```bash
 python -m qacr.evaluate.run \
   --source crbench \
-  --split test \
-  --checkpoints runs/siglip2/query_gate/best.pt \
+  --methods zs_desc zs_siglip2l zs_siglip2l_desc \
+  --name siglip2_large384_desc_fusion \
   --set \
-  paths.cache=/scratch/$USER/siglip2-cache \
-  paths.results=results/siglip2_crbench
+  paths.cache=/scratch/$USER/siglip2-fusion-cache \
+  siglip2.name=siglip2l \
+  siglip2.fusion_weight=0.5
 ```
 
 ## Best controlled result
 
-The best SigLIP2 method was frozen zero-shot query-to-chart image retrieval (`zs_desc`):
+Results are measured over all 326 CRBench queries and 21,862 candidate charts.
 
 | Method | Recall@1 | Recall@5 | Recall@10 | MRR | nDCG@10 | Group top-1 |
 |---|---:|---:|---:|---:|---:|---:|
-| Frozen SigLIP2 image-text (`zs_desc`) | **27.0** | **52.8** | **62.6** | **39.1** | **43.9** | **72.1** |
+| Qwen description (`zs_desc`) | 50.6 | 81.6 | 87.4 | 64.0 | 69.3 | 84.7 |
+| Frozen SigLIP2 Large-384 image (`zs_siglip2l`) | 50.0 | 77.0 | 87.4 | 62.4 | 67.9 | 82.2 |
+| **SigLIP2 Large-384 + description, 50/50 (`zs_siglip2l_desc`)** | **60.1** | **90.5** | **96.0** | **73.0** | **78.5** | **86.2** |
 
 `group top-1` measures how often the correct chart ranks first within its five-chart look-alike group. Random chance is 20%.
 
 ## Findings
 
-1. Frozen SigLIP2 provides a strong direct query-to-chart retrieval baseline without chart-specific backbone training.
-2. The 72.1% group top-1 score shows that SigLIP2 frequently distinguishes the correct chart among visually similar candidates.
-3. Direct SigLIP2 image-text retrieval outperformed the learned semantic-only and query-gated variants in this experiment.
-4. Chart-specific full-backbone and projection-only V3 tuning did not improve the held-out CRBench result. The frozen SigLIP2 result is therefore retained as the primary controlled result.
-5. These results support keeping the frozen encoder as the fair comparison against CLIP-B/16 and the existing Qwen/DePlot/BGE pipeline.
+1. The frozen SigLIP2 Large-384 image view and Qwen-description view are independently strong on CRBench.
+2. Their errors are complementary: fixed 50/50 per-query z-score fusion improves Recall@1 from 50.0 and 50.6 to 60.1.
+3. Fusion also reaches 90.5 Recall@5, 96.0 Recall@10, 73.0 MRR, and 78.5 nDCG@10.
+4. The best result requires no CRBench training or tuning. CRBench is used only for final evaluation.
+5. The trained semantic-only and query-gated heads underperformed this frozen fusion, so frozen fusion is retained as the primary SigLIP2 result.
 
 ## Reproducibility notes
 
