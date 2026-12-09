@@ -21,10 +21,10 @@ def _lookup(cfg, source, field):
 
 
 class ChartStore:
-    """All charts having both a configured semantic vector and a table vector.
+    """All charts of some sources/split that have both a description and a table vector.
 
     Arrays (row i = chart ids[i]):
-        H_sem   configured semantic vector: desc or siglip2_image
+        H_sem   BGE vector of the Qwen description
         H_tab   BGE vector of the DePlot table (or the gold table, table_field="gold_table")
         H_meta  BGE vector of the metadata text (zeros if missing)
         R       reliability features of the table
@@ -33,18 +33,14 @@ class ChartStore:
     def __init__(self, cfg, sources, split=None, exclude=None, table_field="table"):
         exclude = exclude or set()
         ids, sem, tab, meta, rel, srcs, paths = [], [], [], [], [], [], []
-        semantic_field = cfg.get("semantic_field", "desc")
-
         for source in sources:
             charts = [c for c in load_charts(cfg, source)
                       if (split is None or c["split"] == split) and c["chart_id"] not in exclude]
-            sem_ix, sem_emb = _lookup(cfg, source, semantic_field)
+            sem_ix, sem_emb = _lookup(cfg, source, "desc")
             tab_ix, tab_emb = _lookup(cfg, source, table_field)
             meta_ix, meta_emb = _lookup(cfg, source, "meta")
             if sem_emb is None or tab_emb is None:
-                raise FileNotFoundError(
-                    f"missing {semantic_field}/{table_field} embeddings for {source}"
-                )
+                raise FileNotFoundError(f"missing desc/{table_field} embeddings for {source}; run qacr.encode.bge")
             tables = load_text_cache(cfg, source, "deplot", "table")
             descs = load_text_cache(cfg, source, "qwen_describe", "text")
             dim = sem_emb.shape[1]
@@ -63,11 +59,8 @@ class ChartStore:
                 table_text = c.get("gold_table") if table_field == "gold_table" else tables.get(cid, "")
                 rel.append(reliability_features(table_text or "", descs.get(cid)))
             if kept < len(charts):
-                log.warning(
-                    "%s/%s: %d of %d charts lack %s or %s vectors and are left out",
-                    source, split, len(charts) - kept, len(charts),
-                    semantic_field, table_field,
-                )
+                log.warning("%s/%s: %d of %d charts lack desc or table vectors and are left out",
+                            source, split, len(charts) - kept, len(charts))
         if not ids:
             raise ValueError(f"no charts loaded for {sources} split={split}")
         self.ids = ids
@@ -79,7 +72,6 @@ class ChartStore:
         self.H_meta = np.stack(meta).astype(np.float32)
         self.R = np.stack(rel).astype(np.float32)
         self.feature_names = FEATURE_NAMES
-        self.semantic_field = semantic_field
 
     def __len__(self):
         return len(self.ids)
