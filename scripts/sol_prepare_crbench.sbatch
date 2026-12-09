@@ -26,7 +26,7 @@ cd "$SLURM_SUBMIT_DIR"
 
 
 
-PYTHON="/home/ntaneja3/.conda/envs/qacr/bin/python"
+source scripts/sol_env.sh; PYTHON=python
 
 
 

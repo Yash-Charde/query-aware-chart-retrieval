@@ -15,7 +15,7 @@ cd "$SLURM_SUBMIT_DIR"
 
 export HF_HOME="/scratch/$USER/hf_cache"
 
-PYTHON="/home/$USER/.conda/envs/qacr/bin/python"
+source scripts/sol_env.sh; PYTHON=python
 
 echo "======================================"
 echo "CLIP + Gold Table: FIXED 50/50"

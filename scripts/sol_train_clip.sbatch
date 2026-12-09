@@ -32,7 +32,7 @@ export HF_HOME="/scratch/ntaneja3/hf_cache"
 
 
 
-PYTHON="/home/ntaneja3/.conda/envs/qacr/bin/python"
+source scripts/sol_env.sh; PYTHON=python
 
 
 

@@ -30,7 +30,7 @@ cd "$SLURM_SUBMIT_DIR"
 
 
 
-PYTHON="/home/ntaneja3/.conda/envs/qacr/bin/python"
+source scripts/sol_env.sh; PYTHON=python
 
 IDS_FILE="data/processed/crbench_group_ids.txt"
 
