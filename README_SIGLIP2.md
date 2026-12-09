@@ -91,7 +91,7 @@ SigLIP2 uses model-specific filenames in the same cache directory, so it does no
 
 ### Optional cache override for shared Sol installations
 
-The default commands use the repository `cache/` directory. If it points to another user's read-only scratch space, use the optional override `--set paths.cache=/scratch/$USER/siglip2-fusion-cache`. This override is not required for a normal repository clone.
+The default commands use the repository `cache/` directory. If it points to another user's read-only scratch space, use the optional override `--set paths.cache=/scratch/$USER/siglip2-fusion-cache`. Before evaluation, the override folder must also contain query.npy, query.ids.json, desc.npy, and desc.ids.json copied from cache/crbench/emb/. This override is not required for a normal repository clone.
 
 ## Generate SigLIP2 embeddings
 
