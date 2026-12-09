@@ -61,9 +61,9 @@ bge:
   query_instruction: "Represent this sentence for searching relevant passages: "
 
 siglip2:
-  model: google/siglip2-base-patch16-224
-  name: siglip2
-  batch_size: 32
+  model: google/siglip2-large-patch16-384
+  name: siglip2l
+  batch_size: 8
   max_length: 64
   fusion_weight: 0.5
 

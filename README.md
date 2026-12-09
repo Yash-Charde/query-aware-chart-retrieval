@@ -160,3 +160,9 @@ Gold-table upper bound (how much DePlot's mistakes cost): `python -m qacr.encode
 ## Working as a team
 
 Work on a branch per task (`git switch -c deplot-runner`), open a pull request, and let the CI workflow run the tests before merging. See `docs/TASKS.md` for the task board.
+
+## SigLIP2 Large-384 experiment
+
+The final SigLIP2 contribution uses frozen SigLIP2-Large-384 image retrieval and fixed 50/50 fusion with BGE embeddings of Qwen-generated chart descriptions.
+
+See [the final experiment documentation](experiments/siglip2_large384_bge/README.md) for the method, commands, CRBench results, precise/fuzzy breakdown, and significance test.

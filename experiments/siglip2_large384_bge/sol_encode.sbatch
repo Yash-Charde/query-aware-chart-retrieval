@@ -3,11 +3,10 @@
 #SBATCH -p public
 #SBATCH -q class
 #SBATCH -t 0-4
-#SBATCH -G a100.20gb:1
+#SBATCH -G a100:1
 #SBATCH -c 8
 #SBATCH --mem=40G
-#SBATCH --array=0-3%2
-#SBATCH -o logs/siglip2/%x_%A_%a.out
+#SBATCH -o logs/siglip2/%x_%j.out
 
 set -euo pipefail
 
@@ -17,14 +16,13 @@ source scripts/sol_env.sh
 export HF_HOME="/scratch/${USER}/hf-cache"
 
 mkdir -p "$HF_HOME"
-mkdir -p "/scratch/${USER}/siglip2-cache"
+CACHE_ROOT="${CACHE_ROOT:-/scratch/${USER}/siglip2-large384-fusion-cache}"
+mkdir -p "$CACHE_ROOT"
 mkdir -p logs/siglip2
 
 nvidia-smi --query-gpu=name,memory.total --format=csv
 
-SOURCES=(chartqa c2t_statista c2t_pew crbench)
-
-CURRENT_SOURCE="${SOURCE:-${SOURCES[${SLURM_ARRAY_TASK_ID:-0}]}}"
+CURRENT_SOURCE="${SOURCE:-crbench}"
 
 LIMIT_ARGS=()
 
@@ -34,7 +32,11 @@ fi
 
 /home/${USER}/.conda/envs/${QACR_ENV:-qacr}/bin/python -m qacr.encode.siglip2 \
     --source "$CURRENT_SOURCE" \
-    --fields query desc table meta \
+    --fields query siglip2_image \
     --skip-excluded \
     "${LIMIT_ARGS[@]}" \
-    --set paths.cache="/scratch/${USER}/siglip2-cache"
+    --set \
+    paths.cache="$CACHE_ROOT" \
+    siglip2.model=google/siglip2-large-patch16-384 \
+    siglip2.name=siglip2l \
+    siglip2.batch_size=8
