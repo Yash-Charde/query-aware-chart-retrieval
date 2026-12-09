@@ -1,655 +1,869 @@
-# Query-Aware Data-Aware Chart Retrieval with CLIP-B/16
+# Query-Aware Data-Aware Chart Retrieval
 
-This branch extends the query-aware chart retrieval framework with **CLIP ViT-B/16** as the visual-semantic representation.
+## Overview
 
-The goal of the experiment is to investigate whether combining visual-semantic CLIP representations with **structured chart data** improves chart retrieval compared with zero-shot CLIP retrieval.
+This project investigates chart retrieval using complementary visual-semantic, textual, and structured-data representations.
 
-The final system combines:
+The central research question is:
 
-- CLIP ViT-B/16 text embeddings for queries
-- CLIP ViT-B/16 image embeddings for charts
-- BGE embeddings of structured chart tables
-- Trainable projection heads
-- Query-aware fusion
-- Hard-negative mining
+> **Can explicit chart-data representations improve a strong semantic chart retriever, particularly when charts are semantically or visually similar?**
 
-CLIP and BGE remain frozen during retrieval-model training.
+The system evaluates several representations:
 
----
+- CLIP ViT-B/16
+- Long-CLIP
+- fine-tuned Long-CLIP
+- Qwen-generated chart descriptions encoded with BGE
+- DePlot-extracted chart tables encoded with BGE
+- query-aware fusion and reranking methods
 
-## Architecture
+Experiments are conducted using ChartQA, Chart-to-Text Statista, Chart-to-Text Pew, and CRBench.
 
-The system uses three representations:
-
-- **Query representation:** CLIP ViT-B/16 text embedding — 512 dimensions
-- **Semantic chart representation:** CLIP ViT-B/16 image embedding — 512 dimensions
-- **Structured chart representation:** BGE embedding of the dataset-provided gold table — 768 dimensions
-
-Because these representations have different dimensionalities, separate trainable projection heads map them into a common **512-dimensional retrieval space**.
-
-### Retrieval Pipeline
-
-```text
-                         Query
-                           |
-                           v
-                  CLIP-B/16 Text
-                        512-D
-                           |
-                           v
-                  Query Projection
-                           |
-                         512-D
-                           |
-             +-------------+-------------+
-             |                           |
-             |                           |
-      Semantic Branch              Data Branch
-             |                           |
-        Chart Image                  Gold Table
-             |                           |
-             v                           v
-       CLIP-B/16 Image               BGE Encoder
-           512-D                       768-D
-             |                           |
-             v                           v
-     Semantic Projection          Table Projection
-             |                           |
-           512-D                       512-D
-             |                           |
-             v                           v
-      cosine(q, image)             cosine(q, table)
-             |                           |
-             +-------------+-------------+
-                           |
-                    Query-Aware Gate
-                           |
-                  alpha(q), 1-alpha(q)
-                           |
-                           v
-                      Fused Score
-                           |
-                           v
-                     Chart Ranking
-```
-
-### Retrieval Score
-
-The final retrieval score is:
-
-$$
-S(q,c) =
-\alpha(q)\left[a_1\cos(z_q,z_{\mathrm{sem}})+b_1\right]
-+
-(1-\alpha(q))
-\left[a_2\cos(z_q,z_{\mathrm{tab}})+b_2\right]
-$$
-
-where:
-
-- $z_q$ is the projected CLIP query representation,
-- $z_{\mathrm{sem}}$ is the projected CLIP chart-image representation,
-- $z_{\mathrm{tab}}$ is the projected BGE table representation,
-- $\alpha(q)$ is the semantic-branch weight.
-
-For the query-aware model:
-
-$$
-\alpha(q)=\sigma\left(\mathrm{MLP}(h_q)\right)
-$$
-
-The table weight is therefore:
-
-$$
-\beta(q)=1-\alpha(q)
-$$
-
-CLIP and BGE remain frozen. Training updates the projection heads, fusion gate, branch-calibration parameters, and contrastive temperature.
+The final CRBench evaluation uses **326 queries against 21,862 candidate charts**.
 
 ---
 
-## Datasets
+# 1. Retrieval Representations
 
-The experiment uses the official train, validation, and test splits from three chart datasets.
+## 1.1 CLIP ViT-B/16
 
-| Dataset | Charts | Queries |
-|---|---:|---:|
-| ChartQA | 17,141 | 23,111 |
-| Chart-to-Text Statista | 34,811 | 32,501 |
-| Chart-to-Text Pew | 9,285 | 7,309 |
-| **Total** | **61,237** | **62,921** |
+CLIP provides a shared visual-textual embedding space.
 
-### ChartQA
+Chart images are encoded using the CLIP image encoder, while queries are encoded using the corresponding CLIP text encoder.
 
-| Split | Charts | Queries |
-|---|---:|---:|
-| Train | 15,474 | 20,901 |
-| Validation | 680 | 960 |
-| Test | 987 | 1,250 |
+Retrieval is performed using cosine similarity between query and chart embeddings.
 
-### Chart-to-Text Statista
-
-| Split | Charts | Queries |
-|---|---:|---:|
-| Train | 24,368 | 22,741 |
-| Validation | 5,221 | 4,878 |
-| Test | 5,222 | 4,882 |
-
-### Chart-to-Text Pew
-
-| Split | Charts | Queries |
-|---|---:|---:|
-| Train | 6,500 | 5,130 |
-| Validation | 1,392 | 1,099 |
-| Test | 1,393 | 1,080 |
-
-The retrieval model is jointly trained using the training splits of all three datasets.
-
-Validation splits are used for model selection. Final reported results use the held-out test splits.
+CLIP ViT-B/16 serves as the initial visual-semantic baseline.
 
 ---
 
-## Configuration
+## 1.2 Long-CLIP
 
-The repository retains the original generic configuration:
+Long-CLIP provides a stronger visual-semantic representation than the original CLIP ViT-B/16 model.
 
-```text
-configs/default.yaml
-```
-
-The CLIP-B/16 experiment uses:
+The retrieval process is:
 
 ```text
-configs/clip_b16.yaml
+Query
+  |
+  v
+Long-CLIP text encoder
+  |
+  v
+Query embedding
+  |
+  | cosine similarity
+  v
+Long-CLIP chart-image embeddings
+  |
+  v
+Ranked charts
 ```
 
-The primary CLIP configuration uses:
-
-```yaml
-semantic_field: clip_image
-query_embedding_field: clip_query
-table_field: gold_table
-```
-
-This corresponds to:
-
-```text
-Query       -> CLIP text  -> 512-D
-Chart image -> CLIP image -> 512-D
-Gold table  -> BGE        -> 768-D
-```
-
-Additional ablation configurations include:
-
-```text
-configs/table_only.yaml
-configs/fixed.yaml
-configs/global.yaml
-```
+Long-CLIP substantially improves full-corpus CRBench retrieval compared with CLIP ViT-B/16.
 
 ---
 
-## Installation
+## 1.3 Qwen Chart Descriptions
 
-Create the project environment and install the package according to the repository setup instructions.
-
-Verify the installation with:
-
-```bash
-pytest -q
-```
-
-The repository test suite should pass using `configs/default.yaml`.
-
-CLIP-specific experiments should explicitly use:
+A second semantic representation is constructed by generating textual descriptions of chart images.
 
 ```text
-configs/clip_b16.yaml
+Chart image
+    |
+    v
+Qwen
+    |
+    v
+Chart description
+    |
+    v
+BGE
+    |
+    v
+Description embedding
 ```
+
+Queries are independently encoded using BGE.
+
+Retrieval therefore compares:
+
+```text
+BGE(query)
+    |
+    | cosine similarity
+    v
+BGE(chart description)
+```
+
+This representation captures semantic information that may not be adequately represented by visual embeddings alone.
 
 ---
 
-## Data Preparation
+## 1.4 DePlot Table Representation
 
-Prepare the datasets before generating embeddings.
-
-The experiments use:
+DePlot is used to recover structured chart data from chart images.
 
 ```text
-ChartQA
-Chart-to-Text Statista
-Chart-to-Text Pew
+Chart image
+    |
+    v
+DePlot
+    |
+    v
+Extracted table
+    |
+    v
+BGE
+    |
+    v
+Table embedding
 ```
 
-Generated datasets, embedding caches, checkpoints, and logs are intentionally excluded from Git because of their size.
+Queries are encoded with BGE and compared with these table embeddings.
+
+The table representation is intended to make retrieval more sensitive to the actual data contained in a chart rather than relying only on appearance or semantic descriptions.
 
 ---
 
-## Generate CLIP Embeddings
+# 2. Two-Space Semantic Retrieval
 
-Generate CLIP-B/16 image and query embeddings for ChartQA:
+Long-CLIP and BGE representations exist in different embedding spaces.
 
-```bash
-python -m qacr.encode.clip --source chartqa --mode all
-```
+Therefore, Long-CLIP query embeddings must be compared only with Long-CLIP chart-image embeddings, while BGE query embeddings must be compared only with BGE description or table embeddings.
 
-Generate Statista embeddings:
-
-```bash
-python -m qacr.encode.clip --source c2t_statista --mode all
-```
-
-Generate Pew embeddings:
-
-```bash
-python -m qacr.encode.clip --source c2t_pew --mode all
-```
-
-The resulting representations have dimensions:
+The two semantic similarities are computed independently:
 
 ```text
-CLIP image embedding: 512-D
-CLIP query embedding: 512-D
+Long-CLIP query
+       |
+       v
+Long-CLIP image similarity
+       |
+       +------------------+
+                          |
+                          v
+                    Score fusion
+                          ^
+                          |
+       +------------------+
+       |
+BGE query
+       |
+       v
+BGE description similarity
 ```
+
+For the strong semantic baseline, each score vector is independently normalized using a per-query z-score.
+
+The final semantic score is:
+
+```text
+semantic_score =
+    0.5 * z(LongCLIP_score)
+  + 0.5 * z(description_score)
+```
+
+This avoids directly combining incompatible embedding vectors.
 
 ---
 
-## Generate Structured Table Embeddings
+# 3. Datasets
 
-The structured branch uses BGE embeddings of dataset-provided gold tables.
+The experiments use four chart datasets.
 
-ChartQA:
+## ChartQA
 
-```bash
-python -m qacr.encode.bge --source chartqa --fields gold_table
-```
+ChartQA contains chart images paired with natural-language questions.
 
-Statista:
+It provides a mixture of visual, semantic, and data-dependent queries.
 
-```bash
-python -m qacr.encode.bge --source c2t_statista --fields gold_table
-```
+## Chart-to-Text Statista
 
-Pew:
+The Statista portion of Chart-to-Text contains charts and associated textual information from Statista.
 
-```bash
-python -m qacr.encode.bge --source c2t_pew --fields gold_table
-```
+## Chart-to-Text Pew
 
-The resulting representation is:
+The Pew portion contains charts originating from Pew Research.
 
-```text
-Gold table -> BGE -> 768-D
-```
+## CRBench
 
----
+CRBench is used as the final cross-domain retrieval benchmark.
 
-## Training
+The final evaluation contains:
 
-The final model is trained jointly on:
+- **326 queries**
+- **21,862 candidate charts**
 
-```text
-ChartQA
-+ Statista
-+ Pew
-```
-
-### Training Hyperparameters
-
-| Parameter | Value |
-|---|---:|
-| Epochs | 10 |
-| Batch size | 256 |
-| Learning rate | 5e-4 |
-| Weight decay | 0.01 |
-| Warmup fraction | 0.05 |
-| Auxiliary loss weight | 0.5 |
-| Random seed | 42 |
-
-Hard-negative mining begins after epoch 0.
-
-| Hard-negative parameter | Value |
-|---|---:|
-| Start epoch | 1 |
-| Negatives per query | 2 |
-| Minimum rank | 3 |
-| Maximum rank | 50 |
-
-Train the query-aware CLIP model with:
-
-```bash
-python -m qacr.train --config configs/clip_b16.yaml
-```
-
-On ASU Sol, the provided Slurm scripts can be used to request an A100 GPU and run training as a batch job.
+CRBench therefore provides a substantially harder full-corpus retrieval setting than controlled candidate-group evaluation.
 
 ---
 
-# Experimental Results
+# 4. Evaluation Metrics
 
-Evaluation uses:
+Retrieval performance is measured using:
 
 - Recall@1
 - Recall@5
 - Recall@10
 - Mean Reciprocal Rank (MRR)
-- nDCG@10
+- nDCG@10 where available
+- Group Top-1 for the CRBench five-chart look-alike groups
+
+Recall@K measures whether the relevant chart appears within the first K retrieved charts.
+
+MRR gives greater weight to systems that rank the correct chart near the top of the retrieval list.
 
 ---
 
-## ChartQA Test Results
+# 5. CRBench Baselines
 
-Evaluation uses **1,250 test queries over 987 candidate charts**.
+The following results summarize full-corpus CRBench retrieval.
 
-| Method | R@1 | R@5 | R@10 | MRR | nDCG@10 | Mean alpha |
-|---|---:|---:|---:|---:|---:|---:|
-| CLIP-B/16 zero-shot | 8.0 | 13.2 | 16.6 | 11.1 | 11.7 | — |
-| Fixed 50/50 | 56.2 | 88.7 | 94.2 | 70.3 | 75.9 | 0.50 |
-| Global gate | 58.2 | **89.5** | **94.9** | 71.7 | 77.2 | 0.41 |
-| Table-only | **59.3** | 88.7 | 94.0 | **72.1** | 77.2 | 0.00 |
-| Query-aware gate | 58.5 | 89.2 | 94.8 | 72.0 | **77.4** | 0.13 |
+| Method | R@1 | R@5 | R@10 | MRR |
+|---|---:|---:|---:|---:|
+| ChartFinder (reference) | 45.10 | — | 82.50 | 58.90 |
+| CLIP ViT-B/16 | 10.70 | 23.30 | 26.70 | 16.50 |
+| Long-CLIP-L | 41.10 | 69.94 | 79.14 | 54.82 |
+| Fine-tuned Long-CLIP (LCFT) | 43.87 | 75.77 | 82.52 | 57.57 |
+| Fine-tuned Long-CLIP without hard negatives | 42.90 | 75.80 | 82.80 | 57.90 |
+| Qwen Description + BGE | 49.69 | 80.98 | 87.12 | 63.28 |
+| **Long-CLIP + Description** | **51.23** | **85.28** | **93.25** | **66.22** |
 
-### Improvement over Zero-Shot CLIP
+The strongest semantic baseline in the current experimental setup is the two-space **Long-CLIP + Description** fusion.
 
-For the query-aware model:
+Compared with the ChartFinder reference values used in this project, it achieves:
 
-| Metric | CLIP | Query-aware | Absolute improvement |
-|---|---:|---:|---:|
-| R@1 | 8.0 | 58.5 | +50.5 pp |
-| R@5 | 13.2 | 89.2 | +76.0 pp |
-| R@10 | 16.6 | 94.8 | +78.2 pp |
-| MRR | 11.1 | 72.0 | +60.9 pp |
-| nDCG@10 | 11.7 | 77.4 | +65.7 pp |
+- **+6.13 percentage points Recall@1**
+- **+10.75 percentage points Recall@10**
+- **+7.32 percentage points MRR**
 
-The table-only model obtains the highest R@1 and MRR on ChartQA, while the query-aware model obtains the highest nDCG@10.
+The Long-CLIP + Description combination is treated as a strong semantic baseline rather than as the novel data-aware contribution of this work.
 
 ---
 
-## Statista Test Results
+# 6. CLIP + DePlot Query-Aware Fusion
 
-Evaluation uses **4,882 test queries over 5,222 candidate charts**.
+The initial data-aware architecture combined a visual-semantic representation with the DePlot table representation using a learned query-aware gate.
 
-| Method | R@1 | R@5 | R@10 | MRR | nDCG@10 | Mean alpha |
-|---|---:|---:|---:|---:|---:|---:|
-| CLIP-B/16 zero-shot | 4.5 | 9.5 | 13.1 | 7.3 | 8.2 | — |
-| Table-only | 42.2 | 72.6 | 82.4 | 55.9 | 61.7 | 0.00 |
-| Query-aware | **44.0** | **73.7** | **83.3** | **57.3** | **63.1** | 0.13 |
+Conceptually:
 
-The query-aware model outperforms table-only across all reported Statista metrics.
+```text
+                  Query
+                 /     \
+                /       \
+               v         v
+          CLIP query   BGE query
+               |         |
+               v         v
+        image score   table score
+               \         /
+                \       /
+                 v     v
+              query-aware
+                  gate
+                   |
+                   v
+              final score
+```
 
-Recall@1 improves from:
-
-$$
-4.5\% \rightarrow 44.0\%
-$$
-
-an absolute improvement of **39.5 percentage points** over zero-shot CLIP.
-
----
-
-## Pew Test Results
-
-Evaluation uses **1,080 test queries over 1,393 candidate charts**.
-
-| Method | R@1 | R@5 | R@10 | MRR | nDCG@10 | Mean alpha |
-|---|---:|---:|---:|---:|---:|---:|
-| CLIP-B/16 zero-shot | 62.1 | 76.7 | 80.6 | 68.8 | 71.4 | — |
-| Table-only | 85.4 | 96.9 | 98.2 | 90.7 | 92.5 | 0.00 |
-| Query-aware | **86.2** | **97.2** | **98.4** | **91.3** | **93.0** | 0.16 |
-
-Pew differs from ChartQA and Statista because zero-shot CLIP already performs strongly.
-
-Nevertheless, adding structured data improves Recall@1 from:
-
-$$
-62.1\% \rightarrow 86.2\%
-$$
-
-an absolute improvement of **24.1 percentage points**.
+The goal was to allow the model to determine how much visual-semantic versus structured-data information should be trusted for each query.
 
 ---
 
-# Cross-Dataset Comparison
+# 7. Initial Data-Aware CRBench Results
 
-## Recall@1
+The initial global-fusion experiments showed that DePlot could improve some local discrimination behavior while substantially damaging full-corpus retrieval.
 
-| Model | ChartQA | Statista | Pew |
-|---|---:|---:|---:|
-| CLIP-B/16 zero-shot | 8.0 | 4.5 | 62.1 |
-| Table-only | **59.3** | 42.2 | 85.4 |
-| Query-aware | 58.5 | **44.0** | **86.2** |
+| Method | R@1 | R@5 | R@10 | MRR |
+|---|---:|---:|---:|---:|
+| CLIP-B/16 baseline | 10.70 | 23.30 | 26.70 | 16.50 |
+| CLIP-B/16 + DePlot query gate | 4.90 | 14.70 | 20.20 | 10.10 |
+| Long-CLIP baseline | 41.10 | 69.90 | 78.80 | 54.80 |
+| Long-CLIP + DePlot query gate | 23.30 | 52.50 | 64.10 | 36.50 |
+
+For CLIP-B/16, however, the controlled CRBench five-chart Group Top-1 metric increased from:
+
+```text
+27.3% -> 37.4%
+```
+
+while full-corpus Recall@1 decreased from:
+
+```text
+10.7% -> 4.9%
+```
+
+This suggests an important distinction:
+
+> Structured chart information can help distinguish locally similar charts while simultaneously damaging global retrieval when applied too aggressively.
+
+This motivated candidate-level reranking rather than global score fusion.
 
 ---
 
-## Full Cross-Dataset Results
+# 8. Fine-Tuned Long-CLIP Experiments
 
-| Dataset / Model | R@1 | R@5 | R@10 | MRR | nDCG@10 |
-|---|---:|---:|---:|---:|---:|
-| ChartQA — CLIP | 8.0 | 13.2 | 16.6 | 11.1 | 11.7 |
-| ChartQA — Table-only | **59.3** | 88.7 | 94.0 | **72.1** | 77.2 |
-| ChartQA — Query-aware | 58.5 | **89.2** | **94.8** | 72.0 | **77.4** |
-| Statista — CLIP | 4.5 | 9.5 | 13.1 | 7.3 | 8.2 |
-| Statista — Table-only | 42.2 | 72.6 | 82.4 | 55.9 | 61.7 |
-| Statista — Query-aware | **44.0** | **73.7** | **83.3** | **57.3** | **63.1** |
-| Pew — CLIP | 62.1 | 76.7 | 80.6 | 68.8 | 71.4 |
-| Pew — Table-only | 85.4 | 96.9 | 98.2 | 90.7 | 92.5 |
-| Pew — Query-aware | **86.2** | **97.2** | **98.4** | **91.3** | **93.0** |
+Fine-tuned Long-CLIP representations were also evaluated.
+
+## With Hard Negatives
+
+```text
+R@1:     43.87
+R@5:     75.77
+R@10:    82.52
+MRR:     57.57
+nDCG@10: 63.2
+```
+
+## Without Hard Negatives
+
+```text
+R@1:     42.90
+R@5:     75.80
+R@10:    82.80
+MRR:     57.90
+nDCG@10: 63.5
+```
+
+Hard-negative fine-tuning improves Recall@1, while the no-hard-negative model is slightly stronger on several deeper-ranking metrics.
+
+Neither model exceeds the Long-CLIP + Description semantic baseline.
 
 ---
 
-# Ablation Study
+# 9. Candidate-Level DePlot Reranking
 
-Four fusion strategies were compared with the CLIP baseline.
+Because global fusion degraded retrieval, DePlot was next evaluated only over the top candidates retrieved by the semantic model.
 
-### Table-only
+The architecture becomes:
 
-$$
-\alpha = 0
-$$
+```text
+Query
+  |
+  v
+Strong semantic retrieval
+  |
+  v
+Top-K candidates
+  |
+  v
+DePlot table evidence
+  |
+  v
+Candidate reranking
+```
 
-Only the structured table branch contributes to the final score.
+The goal is to preserve strong global semantic retrieval while using structured data only for fine-grained candidate discrimination.
 
-### Fixed Fusion
+---
 
-$$
-\alpha = 0.5
-$$
+# 10. Long-CLIP + Description Semantic Baseline
 
-CLIP and structured representations receive equal weight.
+The strongest semantic candidate generator combines:
 
-### Global Gate
+1. Long-CLIP image similarity
+2. Qwen/BGE description similarity
 
-A single learned value of $\alpha$ is shared by every query.
+The two scores are independently z-normalized and combined equally.
 
-The final ChartQA global model learned approximately:
+On CRBench:
 
-$$
-\alpha = 0.41
-$$
+```text
+R@1:  51.23
+R@5:  85.28
+R@10: 93.25
+MRR:  66.22
+```
 
-### Query-Aware Gate
+The query-type breakdown is:
 
-The fusion weight depends on the individual query:
+### Precise Queries
 
-$$
-\alpha(q)=\sigma\left(\mathrm{MLP}(h_q)\right)
-$$
+```text
+R@1: 52.31
+MRR: 67.73
+```
 
-The mean semantic weights observed on the test datasets were:
+### Fuzzy Queries
 
-| Dataset | Mean alpha |
+```text
+R@1: 49.62
+MRR: 63.98
+```
+
+The representation therefore performs strongly across both CRBench query categories.
+
+---
+
+# 11. Data-Aware Validation Experiments
+
+DePlot table similarity was evaluated as a reranking signal over candidates retrieved by the Long-CLIP + Description semantic model.
+
+Candidate depth and semantic/table weighting were selected using validation data rather than CRBench.
+
+| Dataset | Semantic R@1 | Data-Aware R@1 | Change | Semantic MRR | Data-Aware MRR | Best Configuration |
+|---|---:|---:|---:|---:|---:|---|
+| ChartQA | 20.69 | **23.93** | **+3.24** | 28.56 | **31.97** | K=20, alpha=0.50 |
+| Statista | 17.40 | **20.20** | **+2.80** | 25.38 | **28.46** | K=20, alpha=0.50 |
+| Pew | **78.85** | 76.78 | **-2.07** | **85.07** | 83.97 | K=20, alpha=0.95 |
+
+ChartQA and Statista independently selected the same configuration:
+
+```text
+Top-K = 20
+semantic weight = 0.50
+table weight = 0.50
+```
+
+---
+
+# 12. ChartQA Validation
+
+For ChartQA:
+
+```text
+Semantic baseline
+R@1:  20.69
+R@5:  36.05
+R@10: 42.95
+MRR:  28.56
+```
+
+After DePlot candidate reranking:
+
+```text
+R@1:  23.93
+R@5:  40.13
+R@10: 46.19
+MRR:  31.97
+```
+
+Improvements:
+
+```text
+R@1:  +3.24
+R@5:  +4.08
+R@10: +3.24
+MRR:  +3.41
+```
+
+This provides evidence that explicit table information can improve candidate discrimination.
+
+---
+
+# 13. Statista Validation
+
+For Statista:
+
+```text
+Semantic baseline
+R@1:  17.40
+R@5:  32.55
+R@10: 41.02
+MRR:  25.38
+```
+
+After DePlot candidate reranking:
+
+```text
+R@1:  20.20
+R@5:  36.90
+R@10: 44.59
+MRR:  28.46
+```
+
+Improvements:
+
+```text
+R@1:  +2.80
+R@5:  +4.35
+R@10: +3.57
+MRR:  +3.08
+```
+
+Again, structured table evidence improves retrieval over the semantic baseline.
+
+---
+
+# 14. Pew Validation
+
+Pew behaves very differently.
+
+Semantic baseline:
+
+```text
+R@1:  78.85
+R@5:  91.57
+R@10: 95.27
+MRR:  85.07
+```
+
+The best tested DePlot configuration obtains:
+
+```text
+R@1:  76.78
+MRR:  83.97
+```
+
+with:
+
+```text
+Top-K = 20
+semantic weight = 0.95
+```
+
+The high semantic weight indicates that the model should use almost no DePlot information for Pew.
+
+This demonstrates that table evidence is not universally beneficial.
+
+---
+
+# 15. Query-Aware Gate Dataset
+
+Because DePlot helps some queries but hurts others, a query-aware gate was trained to predict when table evidence should influence ranking.
+
+Training examples were generated from Top-20 candidate sets.
+
+For each validation query, multiple semantic/table weights were evaluated to determine whether any DePlot contribution improved the relevant chart's rank.
+
+| Dataset | Examples | Queries Helped by DePlot |
+|---|---:|---:|
+| ChartQA | 957 | 19.54% |
+| Statista | 4,851 | 22.72% |
+| Pew | 676 | 6.36% |
+| **Total** | **6,484** | — |
+
+The majority of queries therefore prefer semantic-only retrieval.
+
+Approximately one-fifth of ChartQA and Statista queries benefit from table evidence, while only a small fraction of Pew queries benefit.
+
+---
+
+# 16. Query-Aware Gate Features
+
+The gate uses retrieval-time features including:
+
+- semantic top score
+- semantic top-1/top-2 margin
+- semantic top-1/top-5 margin
+- semantic score standard deviation
+- table top score
+- table top-1/top-2 margin
+- table score standard deviation
+- semantic/table top-result agreement
+- table coverage
+
+These features are designed to capture uncertainty in the semantic ranking and agreement or disagreement between semantic and structured-data evidence.
+
+---
+
+# 17. Cross-Source Gate Validation
+
+A lightweight logistic-regression gate was trained using leave-one-source-out evaluation.
+
+For each fold, one source dataset was excluded from training and used for evaluation.
+
+| Held-Out Source | ROC-AUC |
 |---|---:|
-| ChartQA | 0.13 |
-| Statista | 0.13 |
-| Pew | 0.16 |
+| ChartQA | 0.6758 |
+| Statista | 0.5933 |
+| Pew | 0.7713 |
+| **Overall** | **0.6126** |
 
-These values indicate that the learned model places most of its weight on the structured-data branch.
+Cross-source retrieval performance changed from:
+
+```text
+Semantic baseline:
+R@1: 24.29
+MRR: 32.07
+```
+
+to:
+
+```text
+Query-aware gate:
+R@1: 25.14
+MRR: 33.61
+```
+
+Thus, the gate produced a modest improvement under held-out-source validation.
+
+The final routing threshold was selected using this validation procedure before CRBench evaluation.
 
 ---
 
-# Main Findings
+# 18. Final CRBench Query-Aware Gate Evaluation
 
-## 1. Structured chart data substantially improves retrieval
+Despite improving validation retrieval, the trained query-aware DePlot gate did **not** generalize successfully to CRBench.
 
-The largest and most consistent result is the improvement obtained by introducing explicit structured chart information.
+| Method | R@1 | R@5 | R@10 | MRR |
+|---|---:|---:|---:|---:|
+| **Long-CLIP + Description** | **51.23** | **85.28** | **93.25** | **66.22** |
+| Long-CLIP + Description + Query-Aware DePlot Gate | 35.58 | 78.22 | 88.65 | 54.32 |
+| Difference | **-15.65** | **-7.06** | **-4.60** | **-11.90** |
 
-Query-aware Recall@1 improves over zero-shot CLIP by:
-
-```text
-ChartQA:   8.0 -> 58.5   (+50.5 pp)
-Statista:  4.5 -> 44.0   (+39.5 pp)
-Pew:      62.1 -> 86.2   (+24.1 pp)
-```
-
-The benefit is therefore observed across all three evaluated datasets.
+The trained gate therefore substantially degrades CRBench retrieval.
 
 ---
 
-## 2. The structured branch provides the majority of the retrieval signal
+# 19. Gate Diagnostics
 
-The query-aware model learns low semantic weights:
+The gate selected DePlot reranking for:
 
 ```text
-ChartQA:   alpha = 0.13
-Statista:  alpha = 0.13
-Pew:       alpha = 0.16
+307 / 326 queries = 94.17%
 ```
 
-This means that, on average, approximately **84–87% of the fusion weight is assigned to the structured-data branch**.
+Among those selected queries:
+
+```text
+Helped:     41
+Hurt:      140
+Unchanged: 126
+```
+
+The precision of selecting a genuinely helpful DePlot intervention was only:
+
+```text
+13.36%
+```
+
+The gate therefore strongly overestimates the usefulness of table evidence under the CRBench distribution.
 
 ---
 
-## 3. CLIP provides complementary information
+# 20. Query-Type Analysis
 
-The table-only model is already substantially stronger than zero-shot CLIP.
+The degradation occurs for both CRBench query categories.
 
-However, query-aware fusion improves over table-only across all reported metrics on Statista and Pew.
+| Query Type | Baseline R@1 | Gate R@1 | Baseline MRR | Gate MRR |
+|---|---:|---:|---:|---:|
+| Precise | **52.31** | 37.44 | **67.73** | 56.26 |
+| Fuzzy | **49.62** | 32.82 | **63.98** | 51.43 |
 
-On ChartQA, table-only obtains slightly higher R@1 and MRR, while query-aware fusion obtains higher R@5, R@10, and nDCG@10.
+Therefore, the failure cannot be attributed solely to fuzzy or ambiguous queries.
 
-Therefore, the experiments suggest that CLIP contributes complementary visual-semantic information, although structured chart data remains the dominant retrieval signal.
-
----
-
-## 4. Equal weighting is not optimal
-
-The fixed 50/50 model achieves:
-
-```text
-ChartQA R@1: 56.2
-ChartQA MRR: 70.3
-```
-
-Both learned weighting approaches perform better on these metrics.
-
-This suggests that visual and structured representations should not automatically receive equal weight.
+Instead, the learned routing behavior itself fails to transfer reliably to CRBench.
 
 ---
 
-# Important Limitation: Gold Tables
+# 21. Ablation Summary
 
-The structured branch in these experiments uses **dataset-provided gold tables** rather than tables automatically extracted from chart images.
+| Experiment | CRBench R@1 | Main Finding |
+|---|---:|---|
+| CLIP-B/16 | 10.70 | Weak full-corpus baseline |
+| CLIP-B/16 + DePlot query gate | 4.90 | Global data fusion hurts retrieval |
+| Long-CLIP-L | 41.10 | Stronger visual-semantic representation |
+| Long-CLIP + DePlot query gate | 23.30 | Global table fusion again hurts |
+| LCFT | 43.87 | Fine-tuning improves Long-CLIP R@1 |
+| LCFT + selective DePlot | 42.02 | Selective reranking does not improve CRBench |
+| Qwen Description + BGE | 49.69 | Strong textual-semantic representation |
+| **Long-CLIP + Description** | **51.23** | Strongest semantic baseline in the current setup |
+| Long-CLIP + Description + trained DePlot gate | 35.58 | Learned table routing fails under CRBench domain shift |
 
-The experimental pipeline is therefore:
+The experimental progression shows that stronger semantic representations generalize much better to CRBench than aggressive structured-data fusion.
 
-```text
-Dataset Gold Table
-       |
-       v
-      BGE
-       |
-       v
-Structured Representation
-       |
-       v
-Data-Aware Retrieval
-```
+At the same time, the positive ChartQA and Statista validation results demonstrate that DePlot information is not inherently unhelpful.
 
-rather than:
-
-```text
-Chart Image
-     |
-     v
-Automatic Table Extractor
-     |
-     v
-Predicted Table
-     |
-     v
-BGE
-     |
-     v
-Data-Aware Retrieval
-```
-
-Gold tables were intentionally used to isolate the contribution of structured chart information from table-extraction errors.
-
-Therefore, the reported results should be interpreted as a **gold-table / oracle structured-data setting**.
-
-They do not represent the performance of a fully image-only end-to-end system.
-
-A production system would require an automatic table extractor such as DePlot. Extraction errors could reduce retrieval performance.
-
-A natural future experiment is therefore to compare:
-
-```text
-Gold-table retrieval
-        vs.
-Automatically extracted-table retrieval
-```
-
-to quantify the effect of table-extraction quality.
+The central problem is deciding **when structured data evidence is sufficiently reliable and relevant to modify a strong semantic ranking**.
 
 ---
 
-# Testing
+# 22. Main Research Finding
 
-Run the complete test suite with:
+The experiments support the following conclusion:
 
-```bash
-pytest -q
-```
+> **Explicit structured chart data can improve retrieval, but its usefulness is strongly distribution-dependent. A retrieval system must not only extract numerical information from charts; it must also reliably estimate when that structured evidence should influence ranking.**
 
-The original/default pipeline uses:
+DePlot-based candidate reranking improves retrieval on ChartQA and Statista validation.
 
-```text
-configs/default.yaml
-```
+This demonstrates that explicit numerical and tabular information can provide useful evidence beyond visual-semantic and description representations.
 
-CLIP-specific experiments use:
+However, the same behavior does not transfer reliably to CRBench.
 
-```text
-configs/clip_b16.yaml
-```
+A query-aware gate trained on ChartQA, Statista, and Pew improves held-out validation retrieval but activates table reranking far too aggressively under CRBench domain shift.
 
-Keeping these configurations separate preserves compatibility with the repository's original synthetic end-to-end tests.
+The result exposes **cross-domain calibration and routing of structured evidence** as a central challenge for data-aware chart retrieval.
 
 ---
 
-# Repository Notes
+# 23. Contributions
 
-Large machine-specific/generated artifacts are excluded from Git, including:
+The experiments in this branch contribute:
+
+1. A configurable CLIP/Long-CLIP query and chart-image retrieval pipeline.
+
+2. Integration of DePlot/BGE structured table representations with visual-semantic retrieval.
+
+3. Full-corpus CRBench evaluation against 21,862 charts.
+
+4. Candidate-level data-aware reranking experiments.
+
+5. Validation analysis demonstrating positive DePlot gains on ChartQA and Statista.
+
+6. Analysis showing that Pew behaves differently and largely favors semantic-only retrieval.
+
+7. Construction of a 6,484-query dataset for learning when structured table evidence is useful.
+
+8. Training and cross-source evaluation of a query-aware data-routing gate.
+
+9. Analysis of the gate's cross-domain failure on CRBench.
+
+10. Identification of domain-robust structured-evidence routing as a key unresolved problem for data-aware chart retrieval.
+
+The Long-CLIP + Description semantic combination is treated as a strong baseline and is not claimed as the novel contribution of the data-aware experiments.
+
+---
+
+# 24. Limitations
+
+Several limitations remain.
+
+## Domain Shift
+
+The strongest limitation is the substantial distribution shift between ChartQA/Chart-to-Text validation data and CRBench.
+
+The query-aware gate improves held-out validation retrieval but does not generalize to CRBench.
+
+## Table Extraction Reliability
+
+DePlot-derived tables may contain extraction errors.
+
+The retrieval model currently has no explicit estimate of table extraction confidence.
+
+## Routing Calibration
+
+The learned gate substantially over-selects table reranking on CRBench.
+
+Future models require stronger calibration or uncertainty estimation.
+
+## Dataset Imbalance
+
+The three gate-training datasets contain very different proportions of queries that benefit from DePlot.
+
+For example:
 
 ```text
-data/raw/
-data/processed/
+ChartQA:   19.54%
+Statista:  22.72%
+Pew:        6.36%
+```
+
+This makes domain-general routing difficult.
+
+## Benchmark Usage
+
+CRBench is treated as the final cross-domain benchmark. Hyperparameters for the final query-aware gate are selected using ChartQA, Statista, and Pew validation data rather than by optimizing against CRBench.
+
+---
+
+# 25. Future Work
+
+Several directions follow directly from the experimental findings.
+
+## Uncertainty-Aware Routing
+
+Estimate confidence in both semantic retrieval and DePlot table extraction before allowing structured evidence to alter the ranking.
+
+## Domain-Robust Calibration
+
+Develop routing mechanisms that remain calibrated when query and chart distributions change.
+
+## Learned Candidate Reranking
+
+Instead of manually mixing semantic and table cosine similarities, train a candidate-level reranker using hard semantic candidates.
+
+## Table Reliability Features
+
+Use DePlot extraction quality, missing-value statistics, OCR confidence, or structural consistency as additional signals.
+
+## Ranking-Preserving Fusion
+
+Develop methods that preserve strong semantic rankings unless structured evidence provides sufficiently strong contradictory evidence.
+
+## Domain Adaptation
+
+Investigate whether small amounts of target-domain calibration data can improve routing without requiring full retraining.
+
+---
+
+# 26. Final Conclusion
+
+The strongest CRBench result in the current experimental setup is obtained by combining Long-CLIP visual-semantic retrieval with Qwen/BGE chart-description retrieval.
+
+The two-space semantic fusion achieves:
+
+```text
+Recall@1:  51.23
+Recall@5:  85.28
+Recall@10: 93.25
+MRR:        66.22
+```
+
+The data-aware experiments provide a more nuanced result.
+
+Explicit DePlot-derived table information improves retrieval on ChartQA and Statista validation, demonstrating that structured chart data can provide useful evidence beyond semantic similarity.
+
+However, this improvement is not universal.
+
+Pew strongly favors semantic retrieval, and a query-aware gate trained across ChartQA, Statista, and Pew does not transfer reliably to CRBench.
+
+The final conclusion is therefore:
+
+> **Structured data is valuable when it is relevant and trustworthy, but robust data-aware chart retrieval requires domain-general mechanisms for deciding when structured evidence should influence a strong semantic ranking.**
+
+The main challenge is not simply extracting more information from charts. It is determining when each representation should be trusted.
+
+---
+
+# 27. Reproducibility
+
+The repository contains:
+
+- preprocessing code
+- embedding interfaces
+- training code
+- evaluation scripts
+- query-aware fusion experiments
+- candidate-reranking experiments
+- validation scripts
+- compact experimental summaries
+
+Large generated artifacts are intentionally excluded from Git.
+
+These include:
+
+```text
 cache/
-runs/
-results/
-logs/
+data/raw/
+large embedding arrays (*.npy)
+trained checkpoints (*.pt)
+serialized gate models (*.pkl)
+downloaded archives (*.zip, *.tgz)
+large per-query result files
 ```
 
-This repository therefore contains the implementation and experiment configuration but does not include downloaded datasets, generated embedding caches, or trained model checkpoints.
+The experiments can be reproduced when the corresponding datasets and pretrained/cached representations are available.
+
+The principal cached representations used by the final experiments are:
+
+```text
+lc_image.npy
+lc_query.npy
+
+desc.npy
+query.npy
+
+table.npy
+```
+
+with corresponding ID files used to align queries and charts across representations.
 
 ---
 
-# Conclusion
+# 28. Repository Artifact Policy
 
-This experiment demonstrates that combining **CLIP ViT-B/16 visual-semantic representations with structured chart data** can substantially improve chart retrieval.
+This repository contains the implementation and experiment configuration but does not include downloaded datasets, generated embedding caches, large per-query outputs, or trained model checkpoints.
 
-Across ChartQA, Statista, and Pew, the data-aware models substantially outperform zero-shot CLIP.
-
-The ablation experiments show that structured information provides the majority of the retrieval signal. At the same time, query-aware fusion demonstrates that CLIP can provide complementary information, producing improvements over table-only retrieval on Statista and Pew and improvements in deeper-ranking metrics on ChartQA.
-
-Overall, the results support a data-aware retrieval architecture in which visual-semantic and structured chart representations are jointly modeled rather than relying exclusively on visual similarity.
+Compact result summaries may be retained to document the experimental findings without storing large generated artifacts.
