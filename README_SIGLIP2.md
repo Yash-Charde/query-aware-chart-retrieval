@@ -59,8 +59,8 @@ No fusion weight is learned on CRBench.
 ```text
 src/qacr/encode/siglip2.py
 configs/default.yaml
-experiments/siglip2_large384_bge/sol_encode.sbatch
-experiments/siglip2_large384_bge/README.md
+scripts/sol_siglip2_job.sbatch
+README_SIGLIP2.md
 ```
 
 The shared evaluation implementation loads the named `siglip2l_query` and `siglip2l_image` vectors while preserving the original BGE `query` and `desc` vectors.
@@ -111,7 +111,7 @@ Alternatively, submit the included Sol job from the repository root:
 
 ```bash
 mkdir -p logs/siglip2
-sbatch experiments/siglip2_large384_bge/sol_encode.sbatch
+sbatch scripts/sol_siglip2_job.sbatch
 ```
 
 Expected named outputs:

@@ -165,4 +165,4 @@ Work on a branch per task (`git switch -c deplot-runner`), open a pull request, 
 
 The final SigLIP2 contribution uses frozen SigLIP2-Large-384 image retrieval and fixed 50/50 fusion with BGE embeddings of Qwen-generated chart descriptions.
 
-See [the final experiment documentation](experiments/siglip2_large384_bge/README.md) for the method, commands, CRBench results, precise/fuzzy breakdown, and significance test.
+See [the final experiment documentation](README_SIGLIP2.md) for the method, commands, CRBench results, precise/fuzzy breakdown, and significance test.
