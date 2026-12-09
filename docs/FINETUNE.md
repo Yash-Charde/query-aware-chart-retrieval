@@ -143,3 +143,163 @@ done
 
 ChartFinder's published nDCG@10 is 66.90 (precise) and 61.40 (fuzzy), about 64.7 over all 326 queries.
 The summary reports precise and fuzzy separately as well.
+
+# Part 2: beating ChartFinder with its own model
+
+Part 1 matches ChartFinder on precise queries but not on fuzzy ones (nDCG@10 about 57 vs 61.4). The
+ChartFinder paper explains the gap: it trained on 69,166 charts drawn from data tables with Matplotlib,
+Plotly and Vega-Lite, each paired with three LLM-written insights (visual, statistics, task), for 20
+epochs at lr 1e-6; CRBench's queries were written by GPT-4o in a precise and a fuzzy style, and its
+distractors are charts whose images are at least 0.90 cosine-similar to the target. Part 2 closes each
+of these gaps, one run at a time, so every change gets its own row:
+
+| Run | `clip.name` | What changes (on top of the previous run) |
+|---|---|---|
+| A | `lcft`, `lcftnohn` | Part 1 (have) |
+| B | `lcb` | ChartFinder's recipe (20 epochs, lr 1e-6) + Qwen insights as the main training text |
+| C | `lcc` | + generated precise and fuzzy search queries per chart |
+| D | `lcd` | + training charts re-drawn from their data tables (`rendered` source) |
+| E | `lce` | + look-alike hard negatives (image cosine >= 0.90, as CRBench's distractors) |
+| E-w | `lcew` | weight interpolation between the starting model and E (no training) |
+
+All runs pick their checkpoint on CRBench-style validation queries (`select_metric=style_ndcg@10`): the
+precise and fuzzy queries generated for the *validation* charts of ChartQA and Chart-to-Text. CRBench is
+still never used for training or model choice. Commands are one line each (paste them one at a time).
+
+## Step 6: install and test the new code
+
+```bash
+pip install -e ".[render]"
+```
+
+```bash
+pytest -q
+```
+
+## Step 7: generate insights and precise/fuzzy queries (Qwen, all splits)
+
+Six submissions, one source and prompt at a time (each one is 4 array tasks, at most 10 queued jobs).
+Charts that are already done are skipped, so a TIMEOUT just means submitting the same line again.
+
+```bash
+sbatch --export=ALL,SOURCE=chartqa,PROMPT=insight scripts/sol_qwen_server.sbatch
+```
+
+```bash
+sbatch --export=ALL,SOURCE=chartqa,PROMPT=pquery scripts/sol_qwen_server.sbatch
+```
+
+Then the same two lines with `SOURCE=c2t_statista` and with `SOURCE=c2t_pew`. Check the output:
+
+```bash
+for s in chartqa c2t_statista c2t_pew; do for p in insight pquery; do echo $s $p $(cat cache/$s/qwen_$p.shard*.jsonl | wc -l); done; done
+```
+
+```bash
+head -n 3 cache/chartqa/qwen_pquery.shard0.jsonl
+```
+
+Each pquery row should hold a `Precise: ...` line and a `Fuzzy: ...` line. The fine-tuning log prints
+how many charts have each kind of text (`with text of each kind`), and `val/style_queries` should be
+about twice the number of validation charts.
+
+## Step 8: re-draw training charts from their data tables (CPU, about 30–60 min)
+
+```bash
+salloc -p public -q class -t 0-2 -c 16 --mem=32G
+```
+
+```bash
+source scripts/sol_env.sh && python -m qacr.data.render --workers 16
+```
+
+```bash
+python -m qacr.data.dedup --set "sources.train=[chartqa,c2t_statista,c2t_pew,rendered]"
+```
+
+```bash
+exit
+```
+
+`render` prints how many charts it drew and the count per style and chart type; look at a few images in
+`data/rendered/` before training. The dedup line hashes the new images (needed for the near-duplicate
+filter) and checks them against CRBench too. Optional: Step 7 for `SOURCE=rendered` gives the re-drawn
+charts their own insights and queries (without it they use the original's title, axes and questions).
+
+## Step 9: the runs (one A100 each; roughly B and C 2 h, D 3–4 h, E 4–7 h)
+
+Course accounts get 960 GPU-minutes across running jobs, so a second 12-hour job waits for the first.
+
+```bash
+sbatch -t 0-12 -G a100:1 scripts/sol_run.sbatch python -m qacr.finetune_clip --set finetune.run_name=lc2_B finetune.epochs=20 finetune.lr=1e-6 finetune.select_metric=style_ndcg@10 finetune.hard_negatives.enabled=false finetune.text_weights.query=0.2 finetune.text_weights.desc=0.3 finetune.text_weights.meta=0.1 finetune.text_weights.insight=0.4 finetune.text_weights.pquery=0
+```
+
+```bash
+sbatch -t 0-12 -G a100:1 scripts/sol_run.sbatch python -m qacr.finetune_clip --set finetune.run_name=lc2_C finetune.epochs=20 finetune.lr=1e-6 finetune.select_metric=style_ndcg@10 finetune.hard_negatives.enabled=false finetune.text_weights.query=0.15 finetune.text_weights.desc=0.25 finetune.text_weights.meta=0.05 finetune.text_weights.insight=0.3 finetune.text_weights.pquery=0.25
+```
+
+```bash
+sbatch -t 0-12 -G a100:1 scripts/sol_run.sbatch python -m qacr.finetune_clip --set finetune.run_name=lc2_D "finetune.sources=[chartqa,c2t_statista,c2t_pew,rendered]" finetune.epochs=20 finetune.lr=1e-6 finetune.select_metric=style_ndcg@10 finetune.hard_negatives.enabled=false finetune.text_weights.query=0.15 finetune.text_weights.desc=0.25 finetune.text_weights.meta=0.05 finetune.text_weights.insight=0.3 finetune.text_weights.pquery=0.25
+```
+
+```bash
+sbatch -t 0-16 -G a100:1 scripts/sol_run.sbatch python -m qacr.finetune_clip --set finetune.run_name=lc2_E "finetune.sources=[chartqa,c2t_statista,c2t_pew,rendered]" finetune.epochs=20 finetune.lr=1e-6 finetune.select_metric=style_ndcg@10 finetune.hard_negatives.enabled=true finetune.hard_negatives.mine=image finetune.hard_negatives.rank_min=1 finetune.hard_negatives.image_min_cos=0.90 finetune.hard_negatives.start_epoch=3 finetune.text_weights.query=0.15 finetune.text_weights.desc=0.25 finetune.text_weights.meta=0.05 finetune.text_weights.insight=0.3 finetune.text_weights.pquery=0.25
+```
+
+What to watch in `runs/<run>/log.jsonl`:
+
+- `val/style_ndcg@10` (the selection metric), `val/style_precise_ndcg@10` and `val/style_fuzzy_ndcg@10`:
+  fuzzy is the one that has to move;
+- `val/group_top1`: the target beats its 4 look-alikes (CRBench's group test on our validation charts);
+- run E: the first lines of the job log say how many charts got look-alike negatives and how many
+  candidates were below 0.90. If `hn/charts_with_negatives` is small, lower the threshold
+  (`finetune.hard_negatives.image_min_cos=0.85`) rather than training with almost no negatives.
+
+## Step 10: weight interpolation (no training, about 30 min)
+
+Mixes the starting model with the best run (E below; use whichever run has the best `val/style_ndcg@10`),
+scores every mix on validation and marks the best one in `runs/lce_wise_val.json`:
+
+```bash
+sbatch -G a100:1 scripts/sol_run.sbatch python -m qacr.interpolate_clip --finetuned runs/lc2_E/best --alphas 0.3 0.5 0.7 0.9 --out lce_wise --set finetune.select_metric=style_ndcg@10
+```
+
+```bash
+grep -B2 '"best": true' runs/lce_wise_val.json | head -3
+```
+
+## Step 11: encode CRBench with each model and evaluate (about 15 min per model)
+
+Replace `lce_wise_a0.7` with the mix marked best in Step 10.
+
+```bash
+sbatch -G a100:1 scripts/sol_run.sbatch bash -c 'for r in "lc2_B/best lcb" "lc2_C/best lcc" "lc2_D/best lcd" "lc2_E/best lce" "lce_wise_a0.7 lcew"; do set -- $r; python -m qacr.encode.clip --source crbench --set clip.model=runs/$1 clip.name=$2 || exit 1; done'
+```
+
+```bash
+sbatch scripts/sol_run.sbatch python -m qacr.evaluate.run --name crbench_v2 --methods zs_desc zs_lc zs_lcft zs_lcftnohn zs_lcb zs_lcc zs_lcd zs_lce zs_lcew zs_lce_desc zs_lcew_desc
+```
+
+## Step 12: compare with ChartFinder and test significance
+
+```bash
+python -m qacr.evaluate.published results/crbench_v2/metrics.json zs_lcftnohn zs_lcb zs_lcc zs_lcd zs_lce zs_lcew
+```
+
+This prints precise, fuzzy and overall R@1/R@5/R@10/MRR@10/nDCG@10 next to ChartFinder's published
+numbers, with the difference in points. ChartFinder's MRR stops at rank 10, so it is compared with our
+`mrr@10` (new column). The paper has no per-query results, so differences from ChartFinder itself cannot
+be significance-tested; differences between our own rows can:
+
+```bash
+R=results/crbench_v2/per_query; for pair in "zs_lce zs_lc" "zs_lce zs_lcftnohn" "zs_lcc zs_lcb" "zs_lcd zs_lcc" "zs_lce zs_lcd" "zs_lcew zs_lce"; do set -- $pair; echo "$1 vs $2"; python -m qacr.evaluate.significance $R/$1.jsonl $R/$2.jsonl --metric ndcg@10; python -m qacr.evaluate.significance $R/$1.jsonl $R/$2.jsonl --metric ndcg@10 --kind fuzzy; done
+```
+
+| Row | What it shows |
+|---|---|
+| `zs_lcb` vs `zs_lcftnohn` | ChartFinder's recipe and insight-style text on our charts |
+| `zs_lcc` vs `zs_lcb` | precise/fuzzy training queries (expected to help fuzzy most) |
+| `zs_lcd` vs `zs_lcc` | more charts, in the drawing styles ChartFinder trained on |
+| `zs_lce` vs `zs_lcd` | look-alike hard negatives (the knob, now on CRBench's notion of a distractor) |
+| `zs_lcew` vs `zs_lce` | weight interpolation |
+| best row vs ChartFinder (published) | the claim: same model, better numbers |

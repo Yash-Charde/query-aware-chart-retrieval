@@ -2,6 +2,8 @@
 
     python -m qacr.preprocess.qwen_describe --source chartqa
     python -m qacr.preprocess.qwen_describe --source crbench --prompt metadata   # metadata baseline text
+    python -m qacr.preprocess.qwen_describe --source chartqa --prompt insight    # fine-tuning text
+    python -m qacr.preprocess.qwen_describe --source chartqa --prompt pquery     # fine-tuning queries
 
 Output: cache/<source>/qwen_<prompt>.shard<k>.jsonl rows {"chart_id", "text"}.
 Backends: hf (transformers, default) or server (any OpenAI-compatible endpoint, e.g. a
@@ -38,6 +40,17 @@ PROMPTS = {
         "trend, comparison or extreme value you can read from it. Line 3 (task): what a person "
         "could use this chart for or which question it answers. Only report values you can read "
         "from the chart. No labels, numbering, bullet points or markdown."
+    ),
+    # Search-style training queries for fine-tuning, in the two styles CRBench evaluates (precise and
+    # fuzzy). Written from the chart alone: CRBench queries are never shown to the model.
+    "pquery": (
+        "You are helping build a search engine for charts. Write two search queries that a person "
+        "might type to find this exact chart among many similar-looking charts. Line 1 starts with "
+        "'Precise:' and names the specific subject, groups, time range or values shown, so that it "
+        "fits this chart and not a similar one. Line 2 starts with 'Fuzzy:' and describes the need "
+        "vaguely, as someone who remembers only the general topic and pattern (for example a rising "
+        "trend, or which group is largest), without exact numbers or the exact title. Each query 10 "
+        "to 30 words. Only use information visible in the chart. No markdown."
     ),
     # Text-only transcription for the metadata baseline (no interpretation).
     "metadata": (

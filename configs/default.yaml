@@ -75,6 +75,8 @@ clip:
 finetune:
   model: zer0int/LongCLIP-L-Diffusers   # original Long-CLIP-L (ViT-L/14, 248 text tokens) in transformers format
   run_name: longclip_ft                 # output: runs/<run_name>/best
+  sources: null                         # training sources (default: sources.train); add `rendered` (qacr.data.render)
+  val_sources: null                     # validation sources (default: sources.train; rendered copies never)
   resize: direct                        # keep the whole chart (no center crop), as ChartFinder does
   epochs: 10
   batch_size: 256                       # distinct charts per step (lower to 128 if the GPU runs out of memory)
@@ -87,20 +89,41 @@ finetune:
   num_workers: 8
   eval_batch_size: 256
   val_max_charts: 6000                  # validation subset (val splits of the training sources)
+  # Checkpoint choice. mrr: labelled validation queries (ChartQA questions, captions). With generated
+  # queries (qwen_describe --prompt pquery on the val charts) also: style_ndcg@10, style_mrr@10 (precise +
+  # fuzzy queries over all val charts) and group_top1 (target vs its 4 look-alikes, as in CRBench).
+  select_metric: mrr
+  val_group_min_cos: 0.90               # look-alike groups: image cosine under the starting model (CRBench: 0.90)
   seed: 42
   text_weights:                         # how often each kind of text is paired with a chart
     query: 0.4                          # pseudo-queries (ChartQA questions, Chart-to-Text captions/titles)
     desc: 0.4                           # Qwen description (visual + statistical content)
     meta: 0.1                           # title and axis labels
     insight: 0.1                        # Qwen insights, if generated (--prompt insight)
+    pquery: 0.0                         # generated precise/fuzzy search queries, if generated (--prompt pquery)
   hard_negatives:
     enabled: true                       # the knob: false = in-batch negatives only (ChartFinder-style)
+    # text: charts the current model ranks high for the chart's text, re-mined every epoch.
+    # image: the chart's visual look-alikes under the starting model, mined once (CRBench's distractors);
+    #        use rank_min 1 and image_min_cos 0.90 with it.
+    mine: text
+    image_min_cos: null
     start_epoch: 1                      # epoch 0 uses in-batch negatives only
     per_query: 1                        # extra hard-negative images per chart in a batch
     rank_min: 3                         # skip the very top ranks (often unlabeled true matches)
     rank_max: 50
     pool: 10                            # candidates kept per chart; per_query are sampled from them
     phash_max_distance: 4               # never use near-duplicate images as negatives
+
+# Extra training charts re-drawn from data tables (python -m qacr.data.render), source name `rendered`.
+render:
+  sources: [chartqa, c2t_statista, c2t_pew]
+  splits: [train]               # validation stays on the original charts
+  per_table: 1                  # re-drawn copies per chart
+  max_rows: 25
+  out_dir: data/rendered        # images (not committed)
+  workers: 8
+  seed: 0
 
 # Query-aware fusion of two views (python -m qacr.fusion_gate): alpha(q) decides per query how much
 # to trust the description view versus the (fine-tuned) image view.

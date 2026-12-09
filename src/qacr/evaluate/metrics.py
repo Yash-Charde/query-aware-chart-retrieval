@@ -1,4 +1,4 @@
-"""Ranking metrics: Recall@K, Precision@K, MRR, nDCG@K, Top-1 accuracy."""
+"""Ranking metrics: Recall@K, Precision@K, MRR (to the ranked depth and cut at 10), nDCG@K, Top-1 accuracy."""
 from __future__ import annotations
 
 import math
@@ -22,6 +22,7 @@ def query_metrics(ranked: list[int], relevance: dict[int, float], ks=(1, 5, 10),
         out[f"precision@{k}"] = hits / k
     first = next((r for r, i in enumerate(ranked, start=1) if i in rel_set), None)
     out["mrr"] = 1.0 / first if first else 0.0
+    out["mrr@10"] = 1.0 / first if first and first <= 10 else 0.0   # as ChartFinder reports MRR
     out["top1"] = float(bool(ranked) and ranked[0] in rel_set)
     dcg = sum(relevance.get(i, 0.0) / math.log2(r + 1) for r, i in enumerate(ranked[:ndcg_k], start=1))
     ideal = sorted((g for g in relevance.values() if g > 0), reverse=True)[:ndcg_k]
