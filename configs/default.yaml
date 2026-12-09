@@ -62,8 +62,10 @@ bge:
 
 siglip2:
   model: google/siglip2-base-patch16-224
+  name: siglip2
   batch_size: 32
   max_length: 64
+  fusion_weight: 0.5
 
 # Which table vectors the table branch uses: table (DePlot) | gold_table (ablation upper bound)
 table_field: table
