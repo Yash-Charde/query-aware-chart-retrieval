@@ -157,7 +157,7 @@ def main():
     log.info("%s: %d queries over %d charts", source, len(queries), len(store))
     qtypes = load_qtypes(cfg.eval.qtype_file)
 
-    clip_cfg = cfg.get("clip") or {}
+    clip_cfg = cfg.get("clip") or cfg.get("siglip2") or {}
     rr_cfg = cfg.get("rerank") or {}
     methods = list(args.methods) if args.methods is not None else ZERO_SHOT + image_methods(clip_cfg.get("name", "clip"))
     image_vecs = {}  # clip.name -> (Hq, Hc) or None
