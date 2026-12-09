@@ -28,7 +28,6 @@ cd "$SLURM_SUBMIT_DIR"
 
 
 
-export HF_HOME="/scratch/ntaneja3/hf_cache"
 
 
 
