@@ -60,8 +60,8 @@ VISUAL_BRANCHES = {
         "dimension": 512,
     },
     "parneet_siglip2_large": {
-        "label": "Parneet · SigLIP2 Large-384 image",
-        "group": "Parneet visual model",
+        "label": "SigLIP2 Large-384 image",
+        "group": "SigLIP2 visual model",
         "view": "SigLIP2 Large-384 text query → chart image",
         "model_dir": "siglip2-large-patch16-384",
         "dimension": 1024,
@@ -203,7 +203,7 @@ class DemoState:
             if mode_id == "parneet_siglip2_large":
                 self.modes.append(self._mode(
                     "parneet_siglip2_large_qwen",
-                    "Parneet · SigLIP2 + Qwen fusion",
+                    "SigLIP2 + Qwen fusion",
                     spec["group"], "50/50 per-query z-score fusion", metrics,
                     query_scope=query_scope,
                 ))
