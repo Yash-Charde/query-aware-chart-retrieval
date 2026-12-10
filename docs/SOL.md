@@ -191,7 +191,7 @@ Only use this for the main run if the model is Qwen2.5-VL-7B (the model in your 
 
 Each teammate has their own 2-running-job limit, so four people can process charts four times as fast. Shards are written to separate files, so the results can be merged by copying.
 
-1. One person (the "main" repo) finishes steps 1–6. Every teammate does steps 1–5 in their own scratch, then copies the main person's `data/processed/` folder, so everyone has identical chart lists.
+1. One person (the "main" repo) finishes steps 1-6. Every teammate does steps 1-5 in their own scratch, then copies the main person's `data/processed/` folder, so everyone has identical chart lists.
 2. Agree on a total shard count, say 8, and split the shard numbers. Always pass the total as `NUM_SHARDS` when you only run part of the range:
 
    ```bash
