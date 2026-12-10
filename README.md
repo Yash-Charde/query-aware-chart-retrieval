@@ -2,6 +2,27 @@
 
 CSE 576 group project at Arizona State University.
 
+## This branch: ChartQA training, CRBench testing
+
+This branch trains the retrieval model's **projection heads and query gate** with every eligible paired ChartQA embedding in the local cache: **16,054 charts and 21,729 questions** after removing 100 charts that overlap CRBench. It uses a fixed 10-epoch run and saves the final epoch. **CRBench is used only afterward for testing**: 326 queries are ranked against 21,862 charts. The SmolVLM and Gemma variants differ in the descriptions used during training.
+
+The CRBench cache available for this run contains **Qwen chart descriptions** and DePlot tables. The scores below therefore measure how the trained heads and gate transfer to those test inputs; they are not full-corpus SmolVLM- or Gemma-description results. Only CRBench scores are reported here.
+
+| CRBench method | R@1 | R@5 | R@10 | nDCG@10 |
+|---|---:|---:|---:|---:|
+| Qwen description baseline | 50.6 | 81.6 | 87.4 | 69.3 |
+| SmolVLM-trained query gate | 12.9 | 25.5 | 33.7 | 22.0 |
+| Gemma-trained query gate | 17.5 | 45.4 | 53.7 | 34.6 |
+
+All values are percentages. The [full CRBench report](docs/FULL_CHARTQA_CRBENCH.md) includes MRR, group top-1, limitations, and the exact data coverage. The [local run guide](docs/LOCAL_MAC.md) gives the reproducible commands; the core training and test steps are:
+
+```bash
+bash scripts/train_full_chartqa_crbench.sh smol query_gate
+bash scripts/train_full_chartqa_crbench.sh gemma query_gate
+```
+
+## Shared project architecture
+
 Given a natural-language question, retrieve the chart that answers it from a large collection. Every chart is seen through two views: a **semantic description** written by Qwen2.5-VL-7B and a **data table** extracted by DePlot. Both, and the query, are encoded with frozen BGE-base-en-v1.5 and small trained projection heads. A **gate** learns, from the query alone, how much to trust each view:
 
 ```
@@ -62,6 +83,8 @@ make test                                # 26 tests should pass
 ```
 
 ## Running the pipeline
+
+This section documents the shared repository's default ChartQA and Chart-to-Text workflow. The full-cache ChartQA run used for this branch's CRBench results is documented above and in [docs/LOCAL_MAC.md](docs/LOCAL_MAC.md).
 
 Steps 3 and 4 need a GPU. Everything else runs on a laptop, because training only touches small MLPs over cached vectors.
 
