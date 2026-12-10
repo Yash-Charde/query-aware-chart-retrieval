@@ -84,7 +84,7 @@ docs/SOL.md                step-by-step guide for ASU's Sol cluster
 conda create -n qacr python=3.11 -y && conda activate qacr
 pip install torch                        # pick the build for your machine from pytorch.org
 pip install -e ".[models,dev]"
-make test                                # 44 tests should pass
+make test                                # 53 tests should pass
 ```
 
 ## Running the pipeline
@@ -236,20 +236,43 @@ All results land in `results/<name>/summary.md`, `metrics.json` (precise/fuzzy b
 
 ## Studies and branches
 
-The project ran four parallel studies. The shared pipeline and the multi-view fusion study live on `main` / `develop`; each other study is kept on its own branch. To look at one: `git fetch origin && git checkout <branch>`.
+The project ran four parallel studies. The shared pipeline and the multi-view fusion study were built on the [`yash`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/yash) branch and merged into `main` / `develop`; each other study is kept on its own branch. To look at one: `git fetch origin && git checkout <branch>`.
 
 | Study | What it asks | Owner | Branch |
 |---|---|---|---|
-| Multi-view fusion and Long-CLIP fine-tuning | Can descriptions, tables and images be combined per query, and can ChartFinder's own model be fine-tuned past it? | Yash Ravindra Charde | `main` / `develop` (this README) |
+| Multi-view fusion and Long-CLIP fine-tuning | Can descriptions, tables and images be combined per query, and can ChartFinder's own model be fine-tuned past it? | Yash Ravindra Charde | [`yash`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/yash), merged into `main` / `develop` |
 | Frozen SigLIP 2 retrieval | Does a stronger frozen image encoder beat a fine-tuned one, alone and fused with descriptions? | Parneet Kaur | [`parneet`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/parneet) |
 | Data-aware reranking and gating | When does DePlot table evidence help a strong semantic retriever? | Nandika Taneja | [`nandika`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/nandika) |
 | Description-table gate transfer | Do gates trained on ChartQA (SmolVLM or Gemma descriptions) transfer to CRBench? | Harshvardhan Solanki | [`harsh`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/harsh) |
 
 All numbers below are on CRBench (326 queries, 21,862 charts) unless stated, in %, copied from each study's own write-up.
 
-### Multi-view fusion and Long-CLIP fine-tuning (`main` / `develop`)
+### Multi-view fusion and Long-CLIP fine-tuning ([`yash`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/yash))
 
-Everything in the [Main results](#main-results-crbench-all-326-queries-over-21862-charts) table and this README: the views (Qwen descriptions, DePlot tables, title/axis text, CLIP-style images), the description-table retriever with six gate modes (`qacr.train`), fixed and learned fusion (`qacr.fusion_gate`), cross-encoder reranking (`qacr.evaluate.rerank`), and fine-tuning of Long-CLIP-L (`qacr.finetune_clip`, `docs/FINETUNE.md`), including generated precise/fuzzy training queries, charts re-drawn from their tables (`qacr.data.render`), look-alike hard negatives and model soups (`qacr.interpolate_clip`).
+What the branch holds (all of it is merged into `main` / `develop`, so it is also everything this README describes):
+
+- The shared pipeline in `src/qacr/`: data loaders and CRBench-overlap removal (`data/`), the DePlot and Qwen2.5-VL passes (`preprocess/`), BGE and CLIP / Long-CLIP / SigLIP encoders (`encode/`), and evaluation, cross-encoder reranking and paired-bootstrap tests (`evaluate/`).
+- `model/` and `train.py`: the description-table retriever with six gate modes; `fusion_gate.py`: fixed and learned per-query fusion of the description and image views.
+- `finetune_clip.py`: fine-tuning of Long-CLIP-L (ChartFinder's model) on generated precise/fuzzy queries and insights (`qwen_describe.py --prompt pquery` / `insight`), with look-alike hard negatives and checkpoint selection on generated validation queries; `data/render.py`: charts re-drawn from their tables in three styles; `interpolate_clip.py`: model soups and WiSE-FT.
+- `evaluate/published.py`: side-by-side comparison with the published ChartFinder numbers, including MRR@10.
+- `docs/FINETUNE.md`: every fine-tuning run step by step; `docs/SOL.md` and `scripts/sol_*`: ASU Sol setup and SLURM jobs; `configs/default.yaml`: every setting.
+- `tests/`: 53 unit tests and a synthetic end-to-end run, checked by CI on every push.
+
+| Method | R@1 | R@5 | R@10 | MRR | nDCG@10 | Group top-1 |
+|---|---|---|---|---|---|---|
+| ChartFinder, published (fine-tuned Long-CLIP-L) | 45.1 | 78.2 | 82.5 | 58.9* | 64.7 | - |
+| Long-CLIP-L image, frozen | 41.1 | 69.9 | 78.8 | 54.8 | 60.0 | 79.1 |
+| Fine-tuned, ChartFinder recipe + re-drawn charts (`lcd0`) | 42.9 | 77.9 | 82.2 | 58.2 | 63.6 | 81.0 |
+| Fine-tuned on generated precise/fuzzy queries + insights (`lcc`) | 46.6 | 77.3 | 85.3 | 60.6 | 66.2 | 81.6 |
+| ... + re-drawn charts (`lcd`) | 46.9 | 78.5 | 84.4 | 61.5 | 66.6 | 83.7 |
+| **... + look-alike hard negatives (`lce`)** | **47.5** | **79.4** | **86.8** | **61.9** | **67.5** | **83.4** |
+| Qwen description (BGE), untrained | 50.6 | 81.6 | 87.4 | 64.0 | 69.3 | 84.7 |
+| Description + `lce`, 50/50 after per-query z-scoring | 55.2 | 89.6 | 95.1 | 70.0 | 76.0 | 87.4 |
+| Description + fine-tuned Long-CLIP-L, learned per-query α | 50.9 | 82.5 | 89.3 | 65.6 | 71.0 | 85.3 |
+| Description + table, 50/50 | 20.2 | 46.3 | 60.4 | 32.8 | 38.4 | 73.3 |
+| **Description + cross-encoder rerank, top 100** | **69.0** | **95.4** | **98.2** | **81.3** | **85.4** | **93.6** |
+
+\*ChartFinder's MRR is cut at rank 10; `lce` has MRR@10 61.3. The best fine-tuned model, `lce`, beats the published ChartFinder on every overall metric (nDCG@10 70.1 vs 66.9 on precise and 63.8 vs 61.4 on fuzzy queries) and gains +4.0 nDCG@10 over the first fine-tune (paired bootstrap, 95% CI [2.0, 6.0]; +6.6 on fuzzy queries). Fusing it with the description view adds +6.7 [4.1, 9.5] over the description alone, while adding the DePlot table view hurts. A learned per-query α does worse than one global α (−1.4 [−2.6, −0.3]), and cross-encoder reranking is the best system overall (+16.2 [12.8, 19.7]).
 
 ### Frozen SigLIP 2 retrieval ([`parneet`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/parneet))
 
