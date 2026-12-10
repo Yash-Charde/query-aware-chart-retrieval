@@ -30,7 +30,7 @@ flowchart LR
 
 | Method | R@1 | R@10 | MRR | nDCG@10 | Group top-1 |
 |---|---|---|---|---|---|
-| ChartFinder, published (fine-tuned Long-CLIP-L)¹ | 45.1 | 82.5 | 58.9 | 64.7 | – |
+| ChartFinder, published (fine-tuned Long-CLIP-L)¹ | 45.1 | 82.5 | 58.9 | 64.7 | - |
 | Description match, untrained (`zs_desc`) | 50.6 | 87.4 | 64.0 | 69.3 | 84.7 |
 | Long-CLIP-L image, frozen (`zs_lc`) | 41.1 | 78.8 | 54.8 | 60.0 | 79.1 |
 | Long-CLIP-L fine-tuned, in-batch negatives (`zs_lcftnohn`) | 42.9 | 82.8 | 57.9 | 63.5 | 79.8 |
@@ -129,7 +129,7 @@ python -m qacr.preprocess.qwen_describe --source crbench --prompt metadata   # t
 
 Run every source: `chartqa`, `c2t_statista`, `c2t_pew` and `crbench`. Add `--skip-excluded` to skip charts removed in step 2. Jobs resume where they stopped. To split one source over several GPUs (or teammates), use `--shard i --num-shards n`. On ASU Sol, follow **[docs/SOL.md](docs/SOL.md)**, e.g. `sbatch --export=ALL,STEP=qwen,SOURCE=crbench scripts/sol_gpu_job.sbatch`.
 
-**Compute.** That's about 83k charts. Qwen-7B is the expensive part: at roughly 1–2 s per chart on one A100 with plain transformers, it comes to tens of GPU-hours. For the full run, use `--set qwen.backend=server` with any OpenAI-compatible vLLM server (on Sol: `scripts/sol_qwen_server.sbatch`, which uses RC's shared vLLM container), and `qwen.model=Qwen/Qwen2.5-VL-3B-Instruct` while developing. DePlot is much cheaper.
+**Compute.** That's about 83k charts. Qwen-7B is the expensive part: at roughly 1-2 s per chart on one A100 with plain transformers, it comes to tens of GPU-hours. For the full run, use `--set qwen.backend=server` with any OpenAI-compatible vLLM server (on Sol: `scripts/sol_qwen_server.sbatch`, which uses RC's shared vLLM container), and `qwen.model=Qwen/Qwen2.5-VL-3B-Instruct` while developing. DePlot is much cheaper.
 
 ### 4. Encode with frozen BGE
 
@@ -205,7 +205,7 @@ python -m qacr.index search --checkpoint runs/query_gate/best.pt --query "Honda 
 
 | RQ | Comparison | Command |
 |---|---|---|
-| RQ1: does a learned per-query weight help? | `query_gate` vs `sem_only`, `table_only`, `fixed`, `global`, zero-shot, RRF | steps 5–7 |
+| RQ1: does a learned per-query weight help? | `query_gate` vs `sem_only`, `table_only`, `fixed`, `global`, zero-shot, RRF | steps 5-7 |
 | Text views vs the chart image | `zs_desc` vs `zs_clip` (CLIP on the image, as in ChartFinder) and their fusions | step 5, CLIP baseline |
 | RQ2: visually similar distractors | `group top1`: the correct chart vs its 4 look-alikes in each CRBench group (chance 20%); per-query-type results; α by type | step 7, `summary.md` / `metrics.json` |
 | RQ3: transfer to BI charts | validation MRR (ChartQA/Chart-to-Text) vs CRBench | `log.jsonl` vs step 7 |
@@ -227,10 +227,10 @@ Gold-table upper bound (how much DePlot's mistakes cost): `python -m qacr.encode
 
 The full pipeline took about 33 A100 GPU-hours for Qwen and DePlot, plus about 4 GPU-hours for Long-CLIP-L fine-tuning and encoding. The order is:
 
-1. `bash scripts/download_data.sh`, then `python -m qacr.data.prepare` and `python -m qacr.data.dedup` (steps 1–2).
+1. `bash scripts/download_data.sh`, then `python -m qacr.data.prepare` and `python -m qacr.data.dedup` (steps 1-2).
 2. DePlot and Qwen descriptions for all four sources (step 3; on Sol: `docs/SOL.md`, Part 2).
 3. BGE encoding (step 4), then `python -m qacr.evaluate.run` for the untrained rows.
-4. Long-CLIP-L encoding, fine-tuning with and without hard negatives, the fusion gates, reranking and the significance tests: `docs/FINETUNE.md`, steps 0–5. That produces every row of the table above except SigLIP 2, which is step 5b with a different `clip.model`.
+4. Long-CLIP-L encoding, fine-tuning with and without hard negatives, the fusion gates, reranking and the significance tests: `docs/FINETUNE.md`, steps 0-5. That produces every row of the table above except SigLIP 2, which is step 5b with a different `clip.model`.
 
 All results land in `results/<name>/summary.md`, `metrics.json` (precise/fuzzy breakdown) and `per_query/*.jsonl` (input to `qacr.evaluate.significance`). Nothing is tuned on CRBench: checkpoints, gates and epochs are chosen on the ChartQA and Chart-to-Text validation splits.
 
@@ -243,13 +243,13 @@ The project ran four parallel studies. The shared pipeline and the multi-view fu
 | Multi-view fusion and Long-CLIP fine-tuning | Can descriptions, tables and images be combined per query, and can ChartFinder's own model be fine-tuned past it? | Yash Ravindra Charde | `main` / `develop` (this README) |
 | Frozen SigLIP 2 retrieval | Does a stronger frozen image encoder beat a fine-tuned one, alone and fused with descriptions? | Parneet Kaur | [`parneet`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/parneet) |
 | Data-aware reranking and gating | When does DePlot table evidence help a strong semantic retriever? | Nandika Taneja | [`nandika`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/nandika) |
-| Description–table gate transfer | Do gates trained on ChartQA (SmolVLM or Gemma descriptions) transfer to CRBench? | Harshvardhan Solanki | [`harsh`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/harsh) |
+| Description-table gate transfer | Do gates trained on ChartQA (SmolVLM or Gemma descriptions) transfer to CRBench? | Harshvardhan Solanki | [`harsh`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/harsh) |
 
 All numbers below are on CRBench (326 queries, 21,862 charts) unless stated, in %, copied from each study's own write-up.
 
 ### Multi-view fusion and Long-CLIP fine-tuning (`main` / `develop`)
 
-Everything in the [Main results](#main-results-crbench-all-326-queries-over-21862-charts) table and this README: the views (Qwen descriptions, DePlot tables, title/axis text, CLIP-style images), the description–table retriever with six gate modes (`qacr.train`), fixed and learned fusion (`qacr.fusion_gate`), cross-encoder reranking (`qacr.evaluate.rerank`), and fine-tuning of Long-CLIP-L (`qacr.finetune_clip`, `docs/FINETUNE.md`), including generated precise/fuzzy training queries, charts re-drawn from their tables (`qacr.data.render`), look-alike hard negatives and model soups (`qacr.interpolate_clip`).
+Everything in the [Main results](#main-results-crbench-all-326-queries-over-21862-charts) table and this README: the views (Qwen descriptions, DePlot tables, title/axis text, CLIP-style images), the description-table retriever with six gate modes (`qacr.train`), fixed and learned fusion (`qacr.fusion_gate`), cross-encoder reranking (`qacr.evaluate.rerank`), and fine-tuning of Long-CLIP-L (`qacr.finetune_clip`, `docs/FINETUNE.md`), including generated precise/fuzzy training queries, charts re-drawn from their tables (`qacr.data.render`), look-alike hard negatives and model soups (`qacr.interpolate_clip`).
 
 ### Frozen SigLIP 2 retrieval ([`parneet`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/parneet))
 
@@ -287,7 +287,7 @@ What the branch holds:
 
 DePlot reranking (top 20, chosen on validation) helped on the ChartQA validation split (+3.2 R@1, +3.4 MRR) and Statista (+2.8, +3.1), but not on Pew. A gate trained on all three validation sets improved held-out validation MRR (32.1 to 33.6) yet hurt CRBench (66.2 to 54.3 MRR), using DePlot on 94% of queries. Adding tables to CLIP-B/16 lowered R@1 (10.7 to 4.9) but raised group top-1 (27.3 to 37.4). These numbers come from the study's own evaluation scripts, which give slightly different values than the shared pipeline for the same baselines (for example 63.3 vs 64.0 MRR for the description view). The CLIP-B/16 experiments use the datasets' gold tables, an upper-bound setting.
 
-### Description–table gate transfer ([`harsh`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/harsh))
+### Description-table gate transfer ([`harsh`](https://github.com/Yash-Charde/query-aware-chart-retrieval/tree/harsh))
 
 What the branch holds:
 
@@ -296,7 +296,7 @@ What the branch holds:
 - `docs/LOCAL_MAC.md` and the `scripts/` it lists: local setup, importing the SmolVLM/Gemma caches and training the gates.
 - `demo/index.html`, `scripts/demo_server.py`, `scripts/run_demo.sh`, `docs/DEMO.md`: a local dashboard that ranks CRBench for a typed query and shows the top charts with their descriptions and tables.
 
-The six gate modes of the description–table retriever are trained with the shared `qacr.train` on the official ChartQA questions only (20,772 questions over 15,376 charts after removing 100 charts that overlap CRBench), with SmolVLM or Gemma 3 (`google/gemma-3-12b-it`) training descriptions and DePlot tables, keeping the epoch with the best ChartQA validation MRR. They are tested on CRBench, whose cached descriptions come from Qwen2.5-VL.
+The six gate modes of the description-table retriever are trained with the shared `qacr.train` on the official ChartQA questions only (20,772 questions over 15,376 charts after removing 100 charts that overlap CRBench), with SmolVLM or Gemma 3 (`google/gemma-3-12b-it`) training descriptions and DePlot tables, keeping the epoch with the best ChartQA validation MRR. They are tested on CRBench, whose cached descriptions come from Qwen2.5-VL.
 
 | CRBench method | R@1 | R@5 | R@10 | MRR | nDCG@10 |
 |---|---|---|---|---|---|

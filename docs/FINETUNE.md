@@ -19,7 +19,7 @@ dropped.
 | 1 (optional) | Qwen insights for training charts | `cache/<source>/qwen_insight.shard*.jsonl` | used by step 2 |
 | 2a | fine-tune with hard negatives | `runs/longclip_ft/best/` | fine-tuned + hard negatives (`zs_lcft`) |
 | 2b | fine-tune without hard negatives | `runs/longclip_ft_nohn/best/` | fine-tuned, in-batch only (`zs_lcftnohn`) |
-| 3 | encode all sources with each fine-tuned model | `cache/<source>/emb/lcft*_*.npy` | inputs to steps 4–5 |
+| 3 | encode all sources with each fine-tuned model | `cache/<source>/emb/lcft*_*.npy` | inputs to steps 4-5 |
 | 4 | train the fusion gates | `runs/fusion_<image>_<mode>/gate.pt` | query-aware fusion |
 | 5 | evaluate on CRBench, rerank, significance | `results/crbench_ft/` | all rows |
 
@@ -39,7 +39,7 @@ cat results/crbench_lc/summary.md
 `zs_lc` should land near the paper's frozen Long-CLIP-L (about 55 nDCG@10 overall). If it is far below,
 check the job log: it prints the text token limit (should be 248) and `direct resize (224, 224)`.
 
-## Step 1 (optional): ChartFinder-style insights (about 1–2 GPU-hours per source)
+## Step 1 (optional): ChartFinder-style insights (about 1-2 GPU-hours per source)
 
 ChartFinder found that visual + statistics + task insights together work best. Our Qwen descriptions
 already cover the visual and statistics side; this adds all three as short lines.
@@ -53,7 +53,7 @@ done
 Fine-tuning uses them automatically when present (`finetune.text_weights.insight`). Skip this step for
 the first round; add it as its own row afterwards.
 
-## Step 2: fine-tune, with and without hard negatives (about 2–4 h each, run both at once)
+## Step 2: fine-tune, with and without hard negatives (about 2-4 h each, run both at once)
 
 ```bash
 sbatch -t 0-12 -G a100:1 scripts/sol_run.sbatch python -m qacr.finetune_clip \
@@ -80,10 +80,10 @@ Settings (all under `finetune:` in `configs/default.yaml`, changeable with `--se
 | `resize` | `direct` | whole chart resized, no center crop (as in the paper) |
 | `text_weights` | query 0.4, desc 0.4, meta 0.1, insight 0.1 | which text is paired with a chart in each batch |
 | `hard_negatives.enabled` | `true` | the switch for the ablation |
-| `hard_negatives.per_query`, `rank_min`, `rank_max` | 1, 3, 50 | one mined negative image per chart, taken from ranks 3–50 |
+| `hard_negatives.per_query`, `rank_min`, `rank_max` | 1, 3, 50 | one mined negative image per chart, taken from ranks 3-50 |
 | `hard_negatives.phash_max_distance` | 4 | near-duplicate images are never used as negatives |
 
-## Step 3: encode with the fine-tuned models (about 20–30 min per model)
+## Step 3: encode with the fine-tuned models (about 20-30 min per model)
 
 The fusion gate trains on the val splits of the training sources, so those are encoded too.
 
@@ -159,7 +159,7 @@ gaps one run at a time. These are the runs we made, and the commands below repro
 | C | `lcc` | Qwen insights + generated precise/fuzzy queries as training text (original charts) | 10 | generated-query nDCG@10 |
 | D | `lcd` | C + the re-drawn charts | 10 | generated-query nDCG@10 |
 | E | `lce` | D + look-alike hard negatives (image cosine >= 0.90, mined once, from epoch 3) | 10 | generated-query nDCG@10 |
-| soups | `lcs2`–`lcs5` | weight averages of fine-tuned runs (no training) | – | generated-query nDCG@10 |
+| soups | `lcs2`-`lcs5` | weight averages of fine-tuned runs (no training) | - | generated-query nDCG@10 |
 
 "Generated-query nDCG@10" (`select_metric=style_ndcg@10`) is measured on the precise and fuzzy queries that
 Qwen wrote for the *validation* charts of ChartQA and Chart-to-Text. CRBench is never used for training or
