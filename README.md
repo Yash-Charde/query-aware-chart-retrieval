@@ -291,23 +291,24 @@ DePlot reranking (top 20, chosen on validation) helped on the ChartQA validation
 
 What the branch holds:
 
-- `docs/LOCAL_RESULTS_2026-12-09.md` and `docs/local_results_metrics.json`: the transfer results and their limits.
-- `docs/LOCAL_MAC.md`, `scripts/import_local_chartqa_cache.py`, `scripts/activate_local_variant.py`, `scripts/train_local_gate_grid.sh`: local setup, importing SmolVLM/Gemma caches and training the six gate modes.
+- `docs/OFFICIAL_QUERY_CRBENCH.md`: the final results, protocol and provenance; `docs/official_query_crbench/`: `metrics.json`, `metrics.csv`, `protocol.json`, a LaTeX comparison table and per-query outputs for all 26 methods.
+- An independent rerun of the shared CRBench baselines with the unchanged `develop` code: description, table, metadata, BM25, frozen Long-CLIP-L and SigLIP 2 with their fusions, and cross-encoder reranking (85.3 nDCG@10 against 85.4 here; the frozen-model fusions match exactly).
+- `docs/LOCAL_MAC.md` and the `scripts/` it lists: local setup, importing the SmolVLM/Gemma caches and training the gates.
 - `demo/index.html`, `scripts/demo_server.py`, `scripts/run_demo.sh`, `docs/DEMO.md`: a local dashboard that ranks CRBench for a typed query and shows the top charts with their descriptions and tables.
 
-Gates trained on ChartQA only, with SmolVLM or Gemma descriptions; tested on CRBench, whose descriptions come from Qwen.
+The six gate modes of the description–table retriever are trained with the shared `qacr.train` on the official ChartQA questions only (20,772 questions over 15,376 charts after removing 100 charts that overlap CRBench), with SmolVLM or Gemma 3 (`google/gemma-3-12b-it`) training descriptions and DePlot tables, keeping the epoch with the best ChartQA validation MRR. They are tested on CRBench, whose cached descriptions come from Qwen2.5-VL.
 
-| Method | ChartQA val MRR | CRBench nDCG@10 | CRBench R@1 | Group top-1 | Mean α |
+| CRBench method | R@1 | R@5 | R@10 | MRR | nDCG@10 |
 |---|---|---|---|---|---|
-| Qwen description, zero-shot | – | 69.3 | 50.6 | 84.7 | – |
-| DePlot table, zero-shot | – | 10.8 | 5.5 | 36.5 | – |
-| SmolVLM-trained, semantic only | 63.5 | 66.5 | 47.2 | 83.4 | 1.00 |
-| SmolVLM-trained, query gate | 77.0 | 21.1 | 12.0 | 60.4 | 0.28 |
-| Gemma-trained, semantic only | 77.2 | 62.4 | 40.2 | 82.2 | 1.00 |
-| Gemma-trained, query gate | 80.8 | 36.9 | 19.9 | 74.5 | 0.52 |
-| Gemma-trained, reliability gate | 81.5 | 37.8 | 20.6 | 72.1 | 0.54 |
+| Qwen description, zero-shot | 50.6 | 81.6 | 87.4 | 64.0 | 69.3 |
+| SmolVLM-trained, semantic only | 47.2 | 77.6 | 86.2 | 60.8 | 66.5 |
+| SmolVLM-trained, query gate | 12.0 | 26.7 | 32.2 | 18.8 | 21.1 |
+| SmolVLM-trained, reliability gate | 10.4 | 27.6 | 34.7 | 18.5 | 21.6 |
+| Gemma-trained, semantic only | 40.2 | 76.4 | 83.7 | 56.0 | 62.4 |
+| Gemma-trained, query gate | 19.9 | 46.6 | 56.1 | 32.0 | 36.9 |
+| Gemma-trained, reliability gate | 20.6 | 46.3 | 58.3 | 32.6 | 37.8 |
 
-Tables help on ChartQA validation but their view is weak on CRBench (10.8 nDCG@10), so gates chosen on ChartQA put too much weight on it and transfer poorly.
+The description-only heads come close to the untrained Qwen description view, but every gate that adds table evidence falls far below it (at best 37.8 nDCG@10), because the table view is weak on CRBench (10.8). The fixed, global and table-only modes are in the branch's write-up.
 
 ## License
 
