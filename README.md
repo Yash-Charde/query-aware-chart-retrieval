@@ -1,6 +1,6 @@
 # Query-Aware Efficient Chart Retrieval
 
-CSE 576 project (Arizona State University): Harshvardhan Solanki, Parneet Kaur, Nandika Taneja, Yash Ravindra Charde.
+CSE 576 group project at Arizona State University.
 
 Given a natural-language question, retrieve the chart that answers it from a large collection. Every chart is seen through two views: a **semantic description** written by Qwen2.5-VL-7B and a **data table** extracted by DePlot. Both, and the query, are encoded with frozen BGE-base-en-v1.5 and small trained projection heads. A **gate** learns, from the query alone, how much to trust each view:
 
@@ -51,6 +51,8 @@ docs/SOL.md                step-by-step guide for ASU's Sol cluster
 `data/raw`, `data/processed`, `cache`, `runs` and `results` are git-ignored. Share large caches through a shared Sol folder or Google Drive, not git.
 
 ## Setup
+
+For the local Mac presentation dashboard, see [docs/DEMO.md](docs/DEMO.md).
 
 ```bash
 conda create -n qacr python=3.11 -y && conda activate qacr
@@ -149,7 +151,7 @@ Gold-table upper bound (how much DePlot's mistakes cost): `python -m qacr.encode
 
 ## Design decisions worth stating in the report
 
-1. **CRBench is used only for testing.** Section 3.1 of the proposal lists it in the training corpus, but training on it would leak the test set. Checkpoints are selected on the ChartQA and Chart-to-Text validation splits.
+1. **CRBench is used only for testing.** Section 3.1 of the proposal lists it in the training corpus, but training on it would leak the test set. The default group protocol selects checkpoints on ChartQA and Chart-to-Text validation splits. The local full-cache ChartQA protocol trains on every eligible cached ChartQA embedding and saves the fixed final epoch; see [the local run guide](docs/LOCAL_MAC.md).
 2. **Overlap is removed.** CRBench reuses Statista and Pew charts, which also appear in ChartQA and Chart-to-Text. `qacr.data.dedup` drops near-identical images (perceptual hash) and identical titles from training.
 3. **"Separate" table encoder.** While BGE is frozen, a separate copy gives the same vectors as the shared one, so each text is encoded once. The branches differ through their own projection heads. Fine-tuning BGE (e.g. LoRA) would be the next step if the heads plateau.
 4. **Head initialization.** All three heads start from the same orthogonal projection, so the untrained model scores like zero-shot BGE. In testing, randomly initialized heads started far below zero-shot and barely recovered.

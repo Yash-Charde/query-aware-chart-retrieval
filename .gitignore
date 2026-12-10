@@ -14,6 +14,9 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+.localdeps/
+.pythondeps/
+models/
 .ipynb_checkpoints/
 
 # editors / OS

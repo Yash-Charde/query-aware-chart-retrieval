@@ -78,6 +78,7 @@ model:
   init_temperature: 0.05
 
 train:
+  use_all_cached_splits: false  # true: train on all cached splits, save the final epoch
   epochs: 10
   batch_size: 256
   lr: 5.0e-4

@@ -53,7 +53,15 @@ def near_duplicate_mask(a: np.ndarray, b: np.ndarray, max_dist: int, chunk: int 
     if len(a) == 0 or len(b) == 0:
         return flagged
     for i in range(0, len(a), chunk):
-        dist = np.bitwise_count(np.bitwise_xor(a[i:i + chunk, None], b[None, :]))
+        bits = np.bitwise_xor(a[i:i + chunk, None], b[None, :])
+        if hasattr(np, "bitwise_count"):
+            dist = np.bitwise_count(bits)
+        else:
+            # NumPy < 2.0: vectorized 64-bit population count.
+            bits = bits - ((bits >> 1) & np.uint64(0x5555555555555555))
+            bits = (bits & np.uint64(0x3333333333333333)) + ((bits >> 2) & np.uint64(0x3333333333333333))
+            bits = (bits + (bits >> 4)) & np.uint64(0x0F0F0F0F0F0F0F0F)
+            dist = (bits * np.uint64(0x0101010101010101)) >> 56
         flagged[i:i + chunk] = dist.min(axis=1) <= max_dist
     return flagged
 

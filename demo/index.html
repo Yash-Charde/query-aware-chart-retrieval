@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chart retrieval demo</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #182a31;
+      --muted: #62757b;
+      --paper: #f4f6f2;
+      --card: #fff;
+      --line: #dce5df;
+      --teal: #116b67;
+      --teal-dark: #0d504e;
+      --gold: #e6b95b;
+      font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .shell { max-width: 1240px; margin: 0 auto; padding: 0 28px; }
+    .masthead { background: #102e34; color: #f6faf8; border-bottom: 4px solid var(--gold); }
+    .masthead .shell { min-height: 230px; padding-top: 26px; padding-bottom: 34px; }
+    .topline { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+    .brand { font-size: 13px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    .brand span { color: var(--gold); }
+    .pill { border: 1px solid #5a7a7c; border-radius: 999px; padding: 6px 11px; color: #d4e8e3; font-size: 12px; font-weight: 650; }
+    h1 { margin: 36px 0 10px; max-width: 820px; font-size: clamp(32px, 4.3vw, 56px); line-height: 1.08; letter-spacing: -.045em; }
+    .subtitle { margin: 0; color: #c5d8d4; font-size: 16px; max-width: 780px; line-height: 1.5; }
+    .main { padding-top: 30px; padding-bottom: 60px; }
+    .search-panel { background: var(--card); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 12px 32px #17352c0b; padding: 24px; }
+    .label { display: block; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .075em; color: #4a6265; margin-bottom: 10px; }
+    .query-line { display: flex; gap: 10px; }
+    .query-line input { flex: 1; min-width: 0; border: 1px solid #bdcfca; background: #fbfdfb; color: var(--ink); border-radius: 11px; padding: 14px 16px; outline: none; font-size: 16px; }
+    .query-line input:focus, select:focus { border-color: var(--teal); box-shadow: 0 0 0 3px #2faaa629; }
+    .primary { border: 0; border-radius: 11px; color: white; background: var(--teal); font-weight: 750; padding: 0 22px; min-width: 122px; }
+    .primary:hover { background: var(--teal-dark); }
+    .primary:disabled { opacity: .55; cursor: wait; }
+    .controls { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 19px; }
+    .control { flex: 1 1 260px; }
+    .control.small { flex: 0 1 130px; }
+    select { display: block; width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #bdcfca; border-radius: 9px; color: var(--ink); background: #fbfdfb; outline: none; }
+    .model-note { min-height: 18px; color: var(--muted); font-size: 13px; margin: 12px 0 0; }
+    .examples { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 22px; }
+    .examples strong { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-right: 2px; }
+    .example { border: 1px solid var(--line); color: #315456; background: #f6faf8; border-radius: 999px; font-size: 12px; padding: 7px 10px; max-width: 100%; text-align: left; }
+    .example:hover { border-color: var(--teal); color: var(--teal-dark); }
+    .corpus { display: flex; flex-wrap: wrap; gap: 16px; margin: 20px 0 8px; color: var(--muted); font-size: 13px; }
+    .corpus span::before { content: "•"; color: var(--teal); padding-right: 9px; }
+    .results-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin: 33px 0 16px; }
+    .results-head h2 { font-size: 25px; letter-spacing: -.025em; margin: 0; }
+    .status { color: var(--muted); font-size: 13px; margin: 0; }
+    .status.error { color: #a32121; }
+    .results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 17px; }
+    .empty { grid-column: 1 / -1; background: #eaf2ed; border: 1px dashed #aec9bd; border-radius: 16px; padding: 35px; color: #45615d; text-align: center; }
+    .result-card { min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; box-shadow: 0 8px 22px #17352c08; }
+    .result-card.featured { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(310px, .75fr); border-color: #a5cbc0; }
+    .visual { display: flex; justify-content: center; align-items: center; background: #fff; min-height: 260px; padding: 16px; border-bottom: 1px solid var(--line); }
+    .featured .visual { min-height: 390px; border-bottom: 0; border-right: 1px solid var(--line); }
+    .visual img { display: block; max-width: 100%; max-height: 340px; object-fit: contain; }
+    .featured .visual img { max-height: 475px; }
+    .card-content { padding: 19px 21px 21px; min-width: 0; }
+    .rank { display: inline-block; color: var(--teal-dark); background: #dff2ea; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 800; }
+    .featured .rank { background: #f9ebc9; color: #624815; }
+    .card-content h3 { margin: 15px 0 8px; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+    .featured .card-content h3 { font-size: 21px; }
+    .chart-id { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; margin: 0 0 14px; }
+    .description { color: #3c5457; line-height: 1.5; font-size: 14px; margin: 0; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+    .metrics { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 18px; font-size: 12px; color: #557073; }
+    details { border-top: 1px solid var(--line); margin-top: 19px; padding-top: 13px; font-size: 13px; }
+    summary { cursor: pointer; color: var(--teal-dark); font-weight: 750; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #496165; background: #f5f8f6; padding: 12px; border-radius: 8px; max-height: 250px; overflow: auto; font-size: 12px; }
+    .footer-note { color: var(--muted); font-size: 12px; line-height: 1.5; margin-top: 28px; }
+    @media (max-width: 800px) {
+      .shell { padding-left: 17px; padding-right: 17px; }
+      .results { grid-template-columns: 1fr; }
+      .result-card.featured { grid-template-columns: 1fr; }
+      .featured .visual { min-height: 280px; border-right: 0; border-bottom: 1px solid var(--line); }
+    }
+    @media (max-width: 560px) {
+      .query-line { flex-direction: column; }
+      .primary { min-height: 44px; }
+      .search-panel { padding: 18px; }
+      .results-head { display: block; }
+      .status { margin-top: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell">
+      <div class="topline"><div class="brand"><span>QACR</span> / Chart retrieval</div><div class="pill">Local research demo</div></div>
+      <h1>Ask a question.<br>Find the chart.</h1>
+      <p class="subtitle">Search the CRBench chart corpus in natural language and inspect the ranked images behind the answer.</p>
+    </div>
+  </header>
+  <main class="shell main">
+    <section class="search-panel" aria-label="Chart search">
+      <form id="searchForm">
+        <label class="label" for="query">Natural-language query</label>
+        <div class="query-line">
+          <input id="query" type="search" required minlength="2" maxlength="500" autocomplete="off" placeholder="Which chart shows gold medal counts by country in 2008?">
+          <button class="primary" id="searchButton" type="submit">Find charts</button>
+        </div>
+        <div class="controls">
+          <div class="control"><label class="label" for="mode">Retrieval method</label><select id="mode" aria-label="Retrieval method"></select></div>
+          <div class="control small"><label class="label" for="topK">Show</label><select id="topK"><option value="3">Top 3</option><option value="5" selected>Top 5</option><option value="10">Top 10</option></select></div>
+        </div>
+      </form>
+      <p id="modelNote" class="model-note"></p>
+      <div class="examples" id="examples"><strong>Try an example</strong></div>
+    </section>
+    <div class="corpus" id="corpus"><span>Loading corpus details…</span></div>
+    <div class="results-head"><h2>Retrieved charts</h2><p class="status" id="status" role="status" aria-live="polite">Enter a query or choose an example.</p></div>
+    <div class="results" id="results"><div class="empty">The top ranked chart and its nearest matches will appear here.</div></div>
+    <p class="footer-note">CRBench charts have cached Qwen descriptions and DePlot tables. Full ChartQA modes train on every eligible paired ChartQA embedding; historical pilot modes used validation-selected checkpoints. Long-CLIP and SigLIP2 modes use aligned image and query embeddings saved for the 326 CRBench benchmark queries.</p>
+  </main>
+  <script>
+    const queryInput = document.getElementById('query');
+    const modeSelect = document.getElementById('mode');
+    const topKSelect = document.getElementById('topK');
+    const searchButton = document.getElementById('searchButton');
+    const results = document.getElementById('results');
+    const status = document.getElementById('status');
+    const modelNote = document.getElementById('modelNote');
+    const modes = new Map();
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function updateModeNote() {
+      const mode = modes.get(modeSelect.value);
+      if (!mode) return;
+      const scope = mode.query_scope === 'crbench_saved'
+        ? ' · Exact CRBench queries only; try an example below'
+        : '';
+      modelNote.textContent = `${mode.view}${scope}${mode.ndcg10 === null ? '' : ` · CRBench nDCG@10: ${mode.ndcg10}% in the saved evaluation`}`;
+    }
+
+    function makeCard(row, featured) {
+      const card = element('article', `result-card${featured ? ' featured' : ''}`);
+      const visual = element('div', 'visual');
+      const img = element('img');
+      img.src = row.image_url;
+      img.alt = `Retrieved chart ${row.rank}: ${row.filename}`;
+      img.loading = featured ? 'eager' : 'lazy';
+      visual.append(img);
+      card.append(visual);
+
+      const content = element('div', 'card-content');
+      content.append(element('span', 'rank', featured ? '#1 Best match' : `#${row.rank} Match`));
+      content.append(element('h3', '', row.title || row.filename.replace(/\.png$/i, '').replace(/[_-]+/g, ' ')));
+      content.append(element('p', 'chart-id', row.chart_id));
+      content.append(element('p', 'description', row.description || 'No chart description available.'));
+      const metrics = element('div', 'metrics');
+      metrics.append(element('span', '', `Retrieval score ${row.score.toFixed(4)}`));
+      if (row.alpha !== undefined) metrics.append(element('span', '', `Semantic weight ${row.alpha.toFixed(2)}`));
+      content.append(metrics);
+      if (row.table) {
+        const details = element('details');
+        details.append(element('summary', '', 'View extracted DePlot table'));
+        details.append(element('pre', '', row.table));
+        content.append(details);
+      }
+      card.append(content);
+      return card;
+    }
+
+    async function search() {
+      const query = queryInput.value.trim();
+      if (query.length < 2) { queryInput.focus(); return; }
+      searchButton.disabled = true;
+      searchButton.textContent = 'Searching…';
+      status.className = 'status';
+      status.textContent = 'Encoding your query and ranking charts…';
+      try {
+        const params = new URLSearchParams({q: query, mode: modeSelect.value, k: topKSelect.value});
+        const response = await fetch(`/api/search?${params}`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Search failed.');
+        results.replaceChildren(...data.results.map((row, index) => makeCard(row, index === 0)));
+        const alpha = data.alpha === null ? '' : ` · semantic weight ${data.alpha.toFixed(2)}`;
+        status.textContent = `${data.results.length} results · ${data.elapsed_ms} ms${alpha}`;
+      } catch (error) {
+        status.className = 'status error';
+        status.textContent = error.message;
+      } finally {
+        searchButton.disabled = false;
+        searchButton.textContent = 'Find charts';
+      }
+    }
+
+    document.getElementById('searchForm').addEventListener('submit', event => {
+      event.preventDefault();
+      search();
+    });
+    modeSelect.addEventListener('change', updateModeNote);
+
+    async function initialize() {
+      try {
+        const response = await fetch('/api/info');
+        if (!response.ok) throw new Error('Could not load model information.');
+        const info = await response.json();
+        const groups = new Map();
+        for (const mode of info.modes) {
+          modes.set(mode.id, mode);
+          if (!groups.has(mode.group)) {
+            const group = element('optgroup');
+            group.label = mode.group;
+            groups.set(mode.group, group);
+            modeSelect.append(group);
+          }
+          const option = element('option', '', mode.label);
+          option.value = mode.id;
+          groups.get(mode.group).append(option);
+        }
+        modeSelect.value = 'zs_desc';
+        updateModeNote();
+        document.getElementById('corpus').replaceChildren(
+          element('span', '', `${info.chart_count.toLocaleString()} CRBench charts`),
+          element('span', '', info.description_source),
+          element('span', '', info.table_source),
+          element('span', '', 'BGE text encoder')
+        );
+        for (const query of info.examples) {
+          const chip = element('button', 'example', query);
+          chip.type = 'button';
+          chip.addEventListener('click', () => { queryInput.value = query; search(); });
+          document.getElementById('examples').append(chip);
+        }
+      } catch (error) {
+        status.className = 'status error';
+        status.textContent = error.message;
+      }
+    }
+    initialize();
+  </script>
+</body>
+</html>

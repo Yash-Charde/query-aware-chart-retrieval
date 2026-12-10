@@ -7,9 +7,10 @@
 Because BGE, DePlot and Qwen are frozen and cached, training only touches small
 MLPs, so it runs on a laptop CPU or a modest GPU in minutes per epoch.
 
-Each epoch: source-balanced batches -> multi-positive InfoNCE (fused + per-branch)
--> validation MRR on the val splits -> keep the best checkpoint -> re-mine hard
-negatives with the current model.
+By default, each epoch uses source-balanced batches, multi-positive InfoNCE,
+validation MRR for checkpoint selection, and hard-negative mining. Setting
+``train.use_all_cached_splits=true`` uses every cached split of the selected
+training sources and saves the final epoch, leaving CRBench for evaluation.
 """
 from __future__ import annotations
 
@@ -128,12 +129,21 @@ def main(argv=None):
     if not excluded:
         log.warning("no excluded_charts.txt found: run `python -m qacr.data.dedup` before real training")
     table_field = cfg.get("table_field", "table")
-    train_store = ChartStore(cfg, cfg.sources.train, "train", excluded, table_field)
-    train_q = QuerySet(cfg, cfg.sources.train, "train", train_store)
-    val_store = ChartStore(cfg, cfg.sources.train, "val", excluded, table_field)
-    val_q = QuerySet(cfg, cfg.sources.train, "val", val_store)
-    log.info("train: %d queries / %d charts | val: %d queries / %d charts",
-             len(train_q), len(train_store), len(val_q), len(val_store))
+    use_all_cached_splits = bool(tc.get("use_all_cached_splits", False))
+    if use_all_cached_splits and cfg.sources.eval in cfg.sources.train:
+        raise ValueError("evaluation source must not be a training source")
+    training_split = None if use_all_cached_splits else "train"
+    train_store = ChartStore(cfg, cfg.sources.train, training_split, excluded, table_field)
+    train_q = QuerySet(cfg, cfg.sources.train, training_split, train_store)
+    if use_all_cached_splits:
+        val_q = val_store = None
+        log.info("all cached training splits: %d queries / %d charts; final-epoch checkpoint",
+                 len(train_q), len(train_store))
+    else:
+        val_store = ChartStore(cfg, cfg.sources.train, "val", excluded, table_field)
+        val_q = QuerySet(cfg, cfg.sources.train, "val", val_store)
+        log.info("train: %d queries / %d charts | val: %d queries / %d charts",
+                 len(train_q), len(train_store), len(val_q), len(val_store))
 
     model = QueryAwareRetriever(
         in_dim=train_store.H_sem.shape[1], proj_dim=mc.proj_dim, hidden=mc.hidden, dropout=mc.dropout,
@@ -177,19 +187,28 @@ def main(argv=None):
             opt.step()
             sched.step()
             losses.append(loss.item())
-        val = validate(model, val_q, val_store, cfg, device)
+        val = validate(model, val_q, val_store, cfg, device) if val_q is not None else {}
         record = {"epoch": epoch, "train_loss": float(np.mean(losses)), "seconds": round(time.time() - t0, 1),
                   "temperature": float(1 / model.temperature_scale()), **{f"val/{k}": v for k, v in val.items()}}
         with open(log_path, "a") as f:
             f.write(json.dumps(record) + "\n")
-        log.info("epoch %d loss %.4f val MRR %.4f R@1 %.4f alpha %.3f", epoch, record["train_loss"],
-                 val["mrr"], val["recall@1"], val["alpha_mean"])
-        if val["mrr"] > best:
-            best = val["mrr"]
+        if val:
+            log.info("epoch %d loss %.4f val MRR %.4f R@1 %.4f alpha %.3f", epoch, record["train_loss"],
+                     val["mrr"], val["recall@1"], val["alpha_mean"])
+        else:
+            log.info("epoch %d loss %.4f (all cached training splits)", epoch, record["train_loss"])
+        if use_all_cached_splits or val["mrr"] > best:
+            if val:
+                best = val["mrr"]
             torch.save({"state_dict": model.state_dict(), "config": to_plain(cfg), "epoch": epoch,
-                        "val": val, "rel_dim": train_store.R.shape[1], "in_dim": train_store.H_sem.shape[1]},
+                        "val": val, "selection": "final_epoch" if use_all_cached_splits else "best_validation_mrr",
+                        "train_charts": len(train_store), "train_queries": len(train_q),
+                        "rel_dim": train_store.R.shape[1], "in_dim": train_store.H_sem.shape[1]},
                        run_dir / "best.pt")
-    print(f"best val MRR {best:.4f} -> {run_dir / 'best.pt'}")
+    if use_all_cached_splits:
+        print(f"final epoch {tc.epochs - 1} -> {run_dir / 'best.pt'}")
+    else:
+        print(f"best val MRR {best:.4f} -> {run_dir / 'best.pt'}")
     return run_dir
 
 
