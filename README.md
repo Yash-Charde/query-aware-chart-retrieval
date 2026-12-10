@@ -36,13 +36,19 @@ flowchart LR
 | Long-CLIP-L fine-tuned, in-batch negatives (`zs_lcftnohn`) | 42.9 | 82.8 | 57.9 | 63.5 | 79.8 |
 | Long-CLIP-L fine-tuned, + hard negatives (`zs_lcft`) | 43.9 | 82.5 | 57.6 | 63.2 | 79.1 |
 | Long-CLIP-L fine-tuned, ChartFinder recipe + re-drawn charts (`zs_lcd0`) | 42.9 | 82.2 | 58.2 | 63.6 | 81.0 |
+| Long-CLIP-L fine-tuned on generated precise/fuzzy queries + insights (`zs_lcc`) | 46.6 | 85.3 | 60.6 | 66.2 | 81.6 |
+| … + re-drawn charts (`zs_lcd`) | 46.9 | 84.4 | 61.5 | 66.6 | 83.7 |
+| **… + look-alike hard negatives (`zs_lce`), best fine-tuned model** | **47.5** | **86.8** | **61.9** | **67.5** | **83.4** |
 | SigLIP 2-Large/384 image² | 50.0 | 87.4 | 62.4 | 67.9 | 82.2 |
 | Description + fine-tuned Long-CLIP-L, 50/50 (`zs_lcftnohn_desc`) | 54.0 | 94.5 | 68.8 | 74.9 | 88.0 |
+| Description + best fine-tuned Long-CLIP-L, 50/50 (`zs_lce_desc`) | 55.2 | 95.1 | 70.0 | 76.0 | 87.4 |
 | Description + SigLIP 2-Large/384, 50/50² | 60.1 | 96.0 | 73.0 | 78.5 | 86.2 |
 | Description + fine-tuned Long-CLIP-L, learned per-query α (`fusion_lcft_query`) | 50.9 | 89.3 | 65.6 | 71.0 | 85.3 |
 | **Description + cross-encoder rerank (`rerank_zs_desc`)** | **69.0** | **98.2** | **81.3** | **85.4** | **93.6** |
 
-Values in %. Group top-1 = how often the target ranks above its 4 look-alike charts (chance 20%). ¹Computed from the precise (195 queries) and fuzzy (131) scores in [Wu et al., 2025](https://arxiv.org/abs/2505.10043); their MRR is cut at rank 10, ours at 100. ²From the frozen SigLIP 2 study (`parneet` branch, [README_SIGLIP2.md](https://github.com/Yash-Charde/query-aware-chart-retrieval/blob/parneet/README_SIGLIP2.md)), same evaluation code; it can also be reproduced here with `--set clip.model=google/siglip2-large-patch16-384 clip.name=siglip2l` in step 5b below. Results of all four studies: [Studies and branches](#studies-and-branches).
+Values in %. Group top-1 = how often the target ranks above its 4 look-alike charts (chance 20%). ¹Computed from the precise (195 queries) and fuzzy (131) scores in [Wu et al., 2025](https://arxiv.org/abs/2505.10043); their MRR is cut at rank 10, ours at 100 (`zs_lce` has MRR@10 61.3 against ChartFinder's 58.9; `python -m qacr.evaluate.published` prints the full comparison). ²From the frozen SigLIP 2 study (`parneet` branch, [README_SIGLIP2.md](https://github.com/Yash-Charde/query-aware-chart-retrieval/blob/parneet/README_SIGLIP2.md)), same evaluation code; it can also be reproduced here with `--set clip.model=google/siglip2-large-patch16-384 clip.name=siglip2l` in step 5b below. Results of all four studies: [Studies and branches](#studies-and-branches).
+
+**Fine-tuning ChartFinder's own model now beats it:** `zs_lce` (Long-CLIP-L trained on generated precise/fuzzy queries, re-drawn charts and look-alike hard negatives) is ahead of the published ChartFinder on every overall metric, and +4.0 nDCG@10 over our first fine-tune (95% CI [2.0, 6.0]; +6.6 on fuzzy queries). How to reproduce it: `docs/FINETUNE.md`, Part 2.
 
 Paired bootstrap tests (10,000 resamples, nDCG@10): reranking vs description +16.2 [12.8, 19.7]; description + fine-tuned Long-CLIP-L vs description +5.6 [2.9, 8.5]; fine-tuned vs frozen Long-CLIP-L +3.2 to +3.5 (both significant); hard negatives vs in-batch only −0.3 [−1.7, 1.0] (no difference); learned per-query α vs one global α −1.4 [−2.6, −0.3].
 
