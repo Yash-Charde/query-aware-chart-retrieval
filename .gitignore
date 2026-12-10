@@ -1,6 +1,7 @@
 # data, caches and outputs are large and machine-specific
 data/raw/
 data/processed/
+data/rendered/
 cache/
 runs/
 results/

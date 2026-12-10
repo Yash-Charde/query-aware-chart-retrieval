@@ -135,6 +135,23 @@ sbatch scripts/sol_run.sbatch bash -c 'python -m qacr.evaluate.run && python -m 
 cat results/crbench/summary.md
 ```
 
+Optional, the CLIP image-text baseline (download the model once in a CPU session with `MODELS=openai/clip-vit-large-patch14 bash scripts/sol_download_models.sh`):
+
+```bash
+sbatch scripts/sol_run.sbatch bash -c 'python -m qacr.encode.clip --source crbench && python -m qacr.evaluate.run --methods zs_desc zs_clip zs_clip_desc rrf_clip_desc --name crbench_clip'
+cat results/crbench_clip/summary.md
+```
+
+Optional, the training-free upgrades (view fusion and cross-encoder reranking; download the reranker once with `MODELS=BAAI/bge-reranker-v2-m3 bash scripts/sol_download_models.sh`):
+
+```bash
+sbatch scripts/sol_run.sbatch python -m qacr.evaluate.run --name crbench_rerank \
+  --methods zs_desc fuse_desc_meta rerank_zs_desc rerank_fuse_desc_meta
+cat results/crbench_rerank/summary.md
+```
+
+Fine-tuning Long-CLIP-L (ChartFinder's model) with and without hard negatives, and the query-aware fusion gate: see [FINETUNE.md](FINETUNE.md).
+
 ## 11. Train every model and evaluate
 
 ```bash
@@ -174,7 +191,7 @@ Only use this for the main run if the model is Qwen2.5-VL-7B (the model in your 
 
 Each teammate has their own 2-running-job limit, so four people can process charts four times as fast. Shards are written to separate files, so the results can be merged by copying.
 
-1. One person (the "main" repo) finishes steps 1–6. Every teammate does steps 1–5 in their own scratch, then copies the main person's `data/processed/` folder, so everyone has identical chart lists.
+1. One person (the "main" repo) finishes steps 1-6. Every teammate does steps 1-5 in their own scratch, then copies the main person's `data/processed/` folder, so everyone has identical chart lists.
 2. Agree on a total shard count, say 8, and split the shard numbers. Always pass the total as `NUM_SHARDS` when you only run part of the range:
 
    ```bash
