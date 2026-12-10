@@ -1,0 +1,28 @@
+{
+  "evaluation_code_repository": "query-aware-chart-retrieval",
+  "evaluation_code_branch": "develop",
+  "evaluation_code_commit": "596e7199957b246f17bc9ad1ae282c543984170c",
+  "training_source": "official ChartQA augmented questions only",
+  "training_questions": 20772,
+  "training_charts": 15376,
+  "checkpoint_selection": "best ChartQA validation MRR within 10 epochs",
+  "validation_questions": 957,
+  "validation_charts": 678,
+  "overlapping_chart_exclusions": 100,
+  "test_source": "official CRBench precise and fuzzy queries only",
+  "test_questions": 326,
+  "test_charts": 21862,
+  "generated_search_questions_used": false,
+  "statista_or_pew_pseudo_queries_used": false,
+  "crbench_description_source": "Qwen-generated descriptions encoded with BGE",
+  "training_description_variants": [
+    "SmolVLM",
+    "google/gemma-3-12b-it@96b6f1eccf38110c56df3a15bffe176da04bfd80"
+  ],
+  "reported_methods": 26,
+  "metrics_units": "fractions in metrics.json and metrics.csv; percentages in Markdown and LaTeX tables",
+  "notes": [
+    "SmolVLM/Gemma gate scores measure transfer to Qwen-description CRBench inputs.",
+    "Frozen image baselines and the pretrained cross-encoder use no project-generated search questions."
+  ]
+}

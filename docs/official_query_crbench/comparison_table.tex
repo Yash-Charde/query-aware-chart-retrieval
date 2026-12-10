@@ -1,0 +1,40 @@
+% Requires \usepackage{booktabs}. All figures are from the official-query
+% CRBench rerun with the group's develop code at commit 596e719.
+\begin{table*}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{@{}p{0.43\textwidth}rrrrrrr@{}}
+\toprule
+CRBench method & R@1 & R@5 & R@10 & MRR & nDCG@10 & Group top-1 & $\bar\alpha$ \\
+\midrule
+\multicolumn{8}{@{}l}{\emph{Shared and frozen baselines}} \\
+Qwen description (BGE) & 50.6 & 81.6 & 87.4 & 64.0 & 69.3 & 84.7 & -- \\
+DePlot table (BGE) & 5.5 & 12.3 & 17.8 & 9.5 & 10.8 & 36.5 & -- \\
+Frozen LongCLIP-L image & 41.1 & 69.9 & 78.8 & 54.8 & 60.0 & 79.1 & -- \\
+Frozen LongCLIP-L + Qwen description, fixed 50/50 & 53.7 & 84.7 & 93.9 & 67.8 & 73.9 & 87.1 & .50 \\
+Frozen SigLIP2-Large/384 image & 50.0 & 77.0 & 87.4 & 62.4 & 67.9 & 82.2 & -- \\
+Frozen SigLIP2-Large/384 + Qwen description, fixed 50/50 & 60.1 & 90.5 & 96.0 & 73.0 & 78.5 & 86.2 & .50 \\
+\addlinespace
+\multicolumn{8}{@{}l}{\emph{ChartQA-trained variants; Qwen descriptions on CRBench}} \\
+SmolVLM-trained semantic-only head & 47.2 & 77.6 & 86.2 & 60.8 & 66.5 & 83.4 & 1.00 \\
+SmolVLM-trained table-only head & 5.5 & 12.3 & 16.0 & 9.0 & 10.2 & 37.7 & .00 \\
+SmolVLM-trained fixed 50/50 & 18.1 & 42.9 & 52.8 & 29.9 & 34.4 & 71.8 & .50 \\
+SmolVLM-trained global gate & 16.9 & 41.1 & 48.8 & 27.7 & 31.7 & 69.0 & .46 \\
+SmolVLM-trained query gate & 12.0 & 26.7 & 32.2 & 18.8 & 21.1 & 60.4 & .28 \\
+SmolVLM-trained reliability gate & 10.4 & 27.6 & 34.7 & 18.5 & 21.6 & 59.5 & .29 \\
+Gemma 3 12B-trained semantic-only head & 40.2 & 76.4 & 83.7 & 56.0 & 62.4 & 82.2 & 1.00 \\
+Gemma 3 12B-trained table-only head & 5.5 & 12.3 & 16.0 & 9.0 & 10.2 & 37.7 & .00 \\
+Gemma 3 12B-trained fixed 50/50 & 19.0 & 44.2 & 54.9 & 30.8 & 35.6 & 73.6 & .50 \\
+Gemma 3 12B-trained global gate & 18.4 & 44.2 & 53.4 & 30.3 & 34.9 & 73.9 & .50 \\
+Gemma 3 12B-trained query gate & 19.9 & 46.6 & 56.1 & 32.0 & 36.9 & 74.5 & .52 \\
+Gemma 3 12B-trained reliability gate & 20.6 & 46.3 & 58.3 & 32.6 & 37.8 & 72.1 & .54 \\
+\addlinespace
+\multicolumn{8}{@{}l}{\emph{Shared reranking}} \\
+Qwen description + cross-encoder rerank (top 100) & \textbf{68.7} & \textbf{95.4} & \textbf{98.2} & \textbf{81.1} & \textbf{85.3} & \textbf{93.6} & -- \\
+\bottomrule
+\end{tabular}
+\caption{Official-query CRBench comparison using the group repository's \texttt{develop} evaluator: 326 original CRBench queries over all 21,862 charts. All scores are percentages; MRR is measured to depth 100. The ChartQA-trained gates used 20,772 official augmented questions, with 957 official validation questions used only for checkpoint selection. The available CRBench descriptions are Qwen-generated for every row, including the SmolVLM- and Gemma-trained gates; those rows therefore test transfer across description sources. No generated search questions or Statista/Pew pseudo-queries were used. $\bar\alpha$ is the mean description weight; for the reliability gate it is measured at the top-ranked chart.}
+\label{tab:official-crbench-comparison}
+\end{table*}

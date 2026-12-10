@@ -2,7 +2,23 @@
 
 CSE 576 group project at Arizona State University.
 
-## This branch: ChartQA training, CRBench testing
+## Final official-query CRBench reevaluation
+
+The final report comparison uses the group's unchanged `develop` training and evaluation code at commit `596e719`. Its trainable SmolVLM and Gemma variants use only questions supplied with ChartQA's official augmented split: 20,772 training questions and 957 validation questions after CRBench-overlap exclusions. Final evaluation uses all 326 official CRBench queries against 21,862 charts. No generated search questions or Statista/Pew pseudo-queries enter this comparison.
+
+| CRBench method | R@1 | nDCG@10 |
+|---|---:|---:|
+| Qwen description baseline | 50.6 | 69.3 |
+| SmolVLM-trained semantic-only head | 47.2 | 66.5 |
+| SmolVLM-trained query gate | 12.0 | 21.1 |
+| Gemma-trained semantic-only head | 40.2 | 62.4 |
+| Gemma-trained query gate | 19.9 | 36.9 |
+| Frozen SigLIP2 + Qwen description | 60.1 | 78.5 |
+| Qwen description + cross-encoder rerank | 68.7 | 85.3 |
+
+All values are percentages. The CRBench cache contains **Qwen descriptions**; the SmolVLM/Gemma gate rows measure transfer of models trained with those description sources to Qwen test inputs. They are not full-corpus SmolVLM/Gemma-description results. See the [full final report](docs/OFFICIAL_QUERY_CRBENCH.md) for R@5, R@10, MRR, group top-1, every gate mode, protocol details, the [report-ready LaTeX table](docs/official_query_crbench/comparison_table.tex), and [per-query outputs](docs/official_query_crbench/per_query/).
+
+## Earlier full-cache local experiment (different protocol)
 
 This branch trains the retrieval model's **projection heads and query gate** with every eligible paired ChartQA embedding in the local cache: **16,054 charts and 21,729 questions** after removing 100 charts that overlap CRBench. It uses a fixed 10-epoch run and saves the final epoch. **CRBench is used only afterward for testing**: 326 queries are ranked against 21,862 charts. The SmolVLM and Gemma variants differ in the descriptions used during training.
 
