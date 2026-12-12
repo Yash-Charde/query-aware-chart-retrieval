@@ -1,6 +1,6 @@
 # Query-Aware Chart Retrieval
 
-CSE 576 course project (Arizona State University, Fall 2026): Harshvardhan Solanki, Parneet Kaur, Nandika Taneja, Yash Ravindra Charde.
+CSE 576 course project (Arizona State University, Fall 2026): Harshvardhan R Solanki, Parneet Kaur, Nandika Taneja, Yash Ravindra Charde.
 
 Given a natural-language question, retrieve the chart that answers it from a large collection. Every chart is read once, offline, into several views:
 
